@@ -29,6 +29,7 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'league' | 'tournament' | 'friendly'>('all');
   const [activeTab, setActiveTab] = useState<StatsTab>('growth');
+  const [trendRange, setTrendRange] = useState<'15' | '30' | 'all'>('15');
   const [showShareModal, setShowShareModal] = useState(false);
   const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
 
@@ -245,17 +246,28 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
     );
   };
 
-  // ── Rolling 5-Match Rating Trend SVG ───────────────────────────────────────
+  // ── Rolling 5-Match Rating Trend SVG (clean windowing + zero overlapping labels) ──
   const renderTrendChart = () => {
-    const rated = filteredMatches.filter((m) => m.rating > 0);
-    if (rated.length < 2) return null;
-    const W = 520, H = 175, padL = 30, padR = 14, padT = 16, padB = 24;
+    const allRated = filteredMatches.filter((m) => m.rating > 0);
+    if (allRated.length < 2) return null;
+
+    const rated =
+      trendRange === '15'
+        ? allRated.slice(-15)
+        : trendRange === '30'
+          ? allRated.slice(-30)
+          : allRated;
+
+    const W = 520, H = 180, padL = 32, padR = 18, padT = 16, padB = 26;
     const pw = W - padL - padR, ph = H - padT - padB;
-    const xAt = (i: number) => padL + (i / (rated.length - 1)) * pw;
+    const xAt = (i: number) => (rated.length === 1 ? padL + pw / 2 : padL + (i / (rated.length - 1)) * pw);
     const yAt = (r: number) => padT + ((10 - Math.max(5, Math.min(10, r))) / 5) * ph;
 
+    // Compute moving average using the full history so the left edge is still accurate
+    const startOffset = allRated.length - rated.length;
     const rollCoords = rated.map((_, i) => {
-      const sl = rated.slice(Math.max(0, i - 4), i + 1);
+      const globalIdx = startOffset + i;
+      const sl = allRated.slice(Math.max(0, globalIdx - 4), globalIdx + 1);
       const avg = sl.reduce((s, x) => s + x.rating, 0) / sl.length;
       return [xAt(i), yAt(avg)];
     });
@@ -264,6 +276,16 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
       `M ${rollCoords[0][0].toFixed(1)},${H - padB} ` +
       rollCoords.map((p) => `L ${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') +
       ` L ${rollCoords[rollCoords.length - 1][0].toFixed(1)},${H - padB} Z`;
+
+    // Pick at most 5 evenly spaced X-axis tick indices with guaranteed non-overlapping distance
+    const tickIndices: number[] = [];
+    const maxTicks = Math.min(5, rated.length);
+    for (let k = 0; k < maxTicks; k++) {
+      const idx = Math.round((k / Math.max(1, maxTicks - 1)) * (rated.length - 1));
+      if (!tickIndices.includes(idx)) tickIndices.push(idx);
+    }
+
+    const dense = rated.length > 35;
 
     return (
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block">
@@ -276,7 +298,7 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
         {[5, 7, 8, 9, 10].map((v) => (
           <g key={v}>
             <line x1={padL} y1={yAt(v)} x2={W - padR} y2={yAt(v)} stroke="#e2e8f0" strokeDasharray="3,3" />
-            <text x={padL - 6} y={yAt(v) + 4} fill="#94a3b8" fontSize="11" textAnchor="end" fontWeight="700">
+            <text x={padL - 7} y={yAt(v) + 4} fill="#94a3b8" fontSize="11" textAnchor="end" fontWeight="700">
               {v}
             </text>
           </g>
@@ -284,30 +306,40 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
         <path d={areaPath} fill="url(#pfmdTrendGrad)" />
         <polyline fill="none" stroke="#3b82f6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={rollLine} />
         {rated.map((m, i) => {
+          const isHat = (m.arthurGoals || 0) >= 3;
+          // In dense (>35 matches) view, only render hat-trick highlights to keep chart crisp & readable
+          if (dense && !isHat) return null;
           const cx = xAt(i), cy = yAt(m.rating);
-          const col = (m.arthurGoals || 0) >= 3 ? '#f59e0b' : (m.arthurGoals || 0) > 0 ? '#10b981' : '#64748b';
+          const col = isHat ? '#f59e0b' : (m.arthurGoals || 0) > 0 ? '#10b981' : '#64748b';
           return (
-            <g key={m.id}>
-              <circle
-                cx={cx}
-                cy={cy}
-                r={(m.arthurGoals || 0) >= 3 ? 5.5 : 4}
-                fill={col}
-                stroke="#ffffff"
-                strokeWidth="1.5"
-                className="cursor-pointer"
-                onClick={() => onNavigateToMatch && onNavigateToMatch(m.id)}
-              >
-                <title>{`${m.date} vs ${m.opponent}: ★${m.rating} (${m.arthurGoals}G ${m.arthurAssists}A)`}</title>
-              </circle>
-              {(i === 0 || i === rated.length - 1 || i % Math.max(1, Math.floor(rated.length / 4)) === 0) && (
-                <text x={cx} y={H - 5} fill="#94a3b8" fontSize="10" textAnchor="middle" fontWeight="700">
-                  {m.date.slice(5)}
-                </text>
-              )}
-            </g>
+            <circle
+              key={m.id}
+              cx={cx}
+              cy={cy}
+              r={isHat ? 5.5 : dense ? 3 : 4}
+              fill={col}
+              stroke="#ffffff"
+              strokeWidth="1.5"
+              className="cursor-pointer"
+              onClick={() => onNavigateToMatch && onNavigateToMatch(m.id)}
+            >
+              <title>{`${m.date} vs ${m.opponent}: ★${m.rating} (${m.arthurGoals}G ${m.arthurAssists}A)`}</title>
+            </circle>
           );
         })}
+        {tickIndices.map((idx, ti) => (
+          <text
+            key={idx}
+            x={xAt(idx)}
+            y={H - 5}
+            fill="#94a3b8"
+            fontSize="10.5"
+            textAnchor={ti === 0 ? 'start' : ti === tickIndices.length - 1 ? 'end' : 'middle'}
+            fontWeight="700"
+          >
+            {rated[idx].date.slice(5)}
+          </text>
+        ))}
       </svg>
     );
   };
@@ -475,15 +507,33 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
 
                 {/* Rolling 5-Match Trend */}
                 {renderTrendChart() && (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-black text-slate-800">
-                        {language === 'zh' ? '🌟 表現走勢 ＋ 近 5 場移動平均線' : '🌟 Rating Trend + 5-Match Average'}
+                        {language === 'zh' ? '🌟 表現走勢 ＋ 近 5 場平均線' : '🌟 Rating Trend + 5-Match Avg'}
                       </h3>
-                      <div className="flex gap-2 text-[10px] font-bold text-slate-400">
-                        <span><i className="fas fa-circle text-amber-500 mr-1 text-[8px]" />3+G</span>
-                        <span><i className="fas fa-circle text-emerald-500 mr-1 text-[8px]" />1+G</span>
+                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                        {([
+                          { k: '15', zh: '近15場', en: 'Last 15' },
+                          { k: '30', zh: '近30場', en: 'Last 30' },
+                          { k: 'all', zh: '全部', en: 'All' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.k}
+                            type="button"
+                            onClick={() => setTrendRange(opt.k)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold transition-colors ${
+                              trendRange === opt.k ? 'bg-slate-900 text-amber-300' : 'text-slate-500'
+                            }`}
+                          >
+                            {language === 'zh' ? opt.zh : opt.en}
+                          </button>
+                        ))}
                       </div>
+                    </div>
+                    <div className="flex gap-3 text-[10px] font-bold text-slate-400">
+                      <span><i className="fas fa-circle text-amber-500 mr-1 text-[8px]" />{language === 'zh' ? '帽子戲法 (3+球)' : 'Hat-Trick (3+G)'}</span>
+                      <span><i className="fas fa-circle text-emerald-500 mr-1 text-[8px]" />{language === 'zh' ? '有入球' : 'Scored'}</span>
                     </div>
                     {renderTrendChart()}
                   </div>
