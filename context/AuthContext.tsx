@@ -8,6 +8,7 @@ import {
   signOutCloud,
   pullAllCloudData,
   pushAllLocalDataToCloud,
+  pushJournalsToCloud,
 } from '../services/supabase';
 import {
   getAllProfiles,
@@ -67,9 +68,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (snapshot.matches.length > 0) {
         saveMatches(snapshot.matches);
       }
-      Object.entries(snapshot.journalsByProfile).forEach(([pid, entries]) => {
-        if (entries.length > 0) saveJournals(pid, entries);
-      });
+      // Merge journals safely: rescue any local-only journals (e.g. from V1 phone localStorage!)
+      // and auto-push them to Supabase so legacy journals are NEVER lost on upgrade!
+      const localJournalsMap = getAllJournalsByProfile();
+      const allProfileIds = new Set([
+        ...Object.keys(snapshot.journalsByProfile),
+        ...Object.keys(localJournalsMap),
+      ]);
+      for (const pid of allProfileIds) {
+        const cloudList = snapshot.journalsByProfile[pid] || [];
+        const localList = localJournalsMap[pid] || [];
+        const mergedMap = new Map<string, typeof cloudList[number]>();
+        localList.forEach((j) => mergedMap.set(j.id, j));
+        cloudList.forEach((j) => mergedMap.set(j.id, j));
+        const merged = Array.from(mergedMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        if (merged.length > 0) {
+          saveJournals(pid, merged);
+          // If local had journals missing from cloud, auto-upload them now!
+          if (merged.length > cloudList.length) {
+            pushJournalsToCloud(u.id, pid, merged).catch(console.error);
+          }
+        }
+      }
       if (snapshot.coachReports.length > 0) {
         saveAllCoachReports(snapshot.coachReports);
       }

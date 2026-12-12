@@ -37,6 +37,7 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
   const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'league' | 'tournament' | 'friendly'>('all');
   const [activeTab, setActiveTab] = useState<StatsTab>('growth');
   const [trendRange, setTrendRange] = useState<'15' | '30' | 'all'>('15');
+  const [selectedTrendMatch, setSelectedTrendMatch] = useState<MatchData | null>(null);
   const [badgeScope, setBadgeScope] = useState<'career' | 'filtered'>('career');
   const [selectedBadge, setSelectedBadge] = useState<BadgeState | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -326,20 +327,29 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
           if (dense && !isHat) return null;
           const cx = xAt(i), cy = yAt(m.rating);
           const col = isHat ? '#f59e0b' : (m.arthurGoals || 0) > 0 ? '#10b981' : '#64748b';
+          const isSelected = selectedTrendMatch?.id === m.id;
           return (
-            <circle
+            <g
               key={m.id}
-              cx={cx}
-              cy={cy}
-              r={isHat ? 5.5 : dense ? 3 : 4}
-              fill={col}
-              stroke="#ffffff"
-              strokeWidth="1.5"
               className="cursor-pointer"
-              onClick={() => onNavigateToMatch && onNavigateToMatch(m.id)}
+              onClick={() => setSelectedTrendMatch((prev) => (prev?.id === m.id ? null : m))}
             >
-              <title>{`${m.date} vs ${m.opponent}: ★${m.rating} (${m.arthurGoals}G ${m.arthurAssists}A)`}</title>
-            </circle>
+              {/* Larger invisible tap target for mobile thumbs */}
+              <circle cx={cx} cy={cy} r={14} fill="transparent" />
+              {isSelected && (
+                <circle cx={cx} cy={cy} r={9} fill={col} fillOpacity="0.25" stroke={col} strokeWidth="1.5" />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={isSelected ? 6.5 : isHat ? 5.5 : dense ? 3 : 4}
+                fill={col}
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              >
+                <title>{`${m.date} vs ${m.opponent}: ★${m.rating} (${m.arthurGoals}G ${m.arthurAssists}A)`}</title>
+              </circle>
+            </g>
           );
         })}
         {tickIndices.map((idx, ti) => (
@@ -551,6 +561,34 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
                       <span><i className="fas fa-circle text-emerald-500 mr-1 text-[8px]" />{language === 'zh' ? '有入球' : 'Scored'}</span>
                     </div>
                     {renderTrendChart()}
+                    {selectedTrendMatch ? (
+                      <div className="mt-2 bg-slate-900 text-white rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 animate-fade-in">
+                        <div className="min-w-0">
+                          <div className="text-xs font-black truncate">
+                            {selectedTrendMatch.date} · vs {selectedTrendMatch.opponent} ({selectedTrendMatch.scoreMyTeam}-{selectedTrendMatch.scoreOpponent})
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-300 mt-0.5 flex items-center gap-2">
+                            <span className="text-amber-300">★ {selectedTrendMatch.rating}</span>
+                            <span className="text-emerald-400">⚽ {selectedTrendMatch.arthurGoals}</span>
+                            <span className="text-indigo-300">👟 {selectedTrendMatch.arthurAssists}</span>
+                            {selectedTrendMatch.isMotm && <span className="text-yellow-300">🏆 MOTM</span>}
+                          </div>
+                        </div>
+                        {onNavigateToMatch && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToMatch(selectedTrendMatch.id)}
+                            className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black"
+                          >
+                            {language === 'zh' ? '睇戰報 →' : 'View →'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 text-center font-semibold">
+                        {language === 'zh' ? '點擊圖上任何圓點可查看該場數據' : 'Tap any dot to inspect match details'}
+                      </p>
+                    )}
                   </div>
                 )}
 

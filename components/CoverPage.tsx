@@ -127,8 +127,8 @@ const CoverPage: React.FC<CoverPageProps> = ({ profiles, onSelectProfile, onAddP
                     {profiles.map(profile => (
                         <div key={profile.id} className="relative group">
                             
-                            {/* Delete Button (Visible only in Edit Mode) */}
-                            {isEditing && (
+                            {/* Delete Button (Visible only in Edit Mode & only for owned profiles) */}
+                            {isEditing && (!profile._accessRole || profile._accessRole === 'owner') && (
                                 <button 
                                     onClick={(e) => handleDeleteClick(e, profile.id)}
                                     className="absolute -top-1 -right-1 z-20 w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg hover:bg-red-600 animate-fade-in"
@@ -152,6 +152,17 @@ const CoverPage: React.FC<CoverPageProps> = ({ profiles, onSelectProfile, onAddP
                                 </div>
                                 <span className={`text-white font-bold text-lg transition-colors ${!isEditing && 'group-hover:text-blue-400'}`}>{profile.name}</span>
                                 <span className="text-slate-500 text-xs font-bold">{profile.teams.length} {t.teamsCount}</span>
+                                {profile._accessRole && profile._accessRole !== 'owner' && (
+                                    <span className={`mt-1 text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                        profile._accessRole === 'viewer'
+                                          ? 'bg-blue-500/20 text-blue-300 border border-blue-400/30'
+                                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                    }`}>
+                                        {profile._accessRole === 'viewer'
+                                          ? (language === 'zh' ? '👀 唯讀共享' : '👀 Shared (View)')
+                                          : (language === 'zh' ? '✏️ 家庭共享' : '✏️ Shared (Edit)')}
+                                    </span>
+                                )}
                             </button>
                         </div>
                     ))}

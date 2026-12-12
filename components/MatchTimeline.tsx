@@ -31,6 +31,7 @@ interface MatchTimelineProps {
   onAddJournal?: (linkedMatchId: string, linkedMatchName: string) => void;
   onImportProForMatch?: (matchId: string) => void;
   onToggleProDrill?: (matchId: string, drillId: string) => void;
+  isReadOnly?: boolean;
 }
 
 // ── Format Quick Log dadComment into period sections ──────────────────────────
@@ -122,7 +123,7 @@ function formatDadComment(comment: string, language: string): React.ReactNode {
 const MatchTimeline: React.FC<MatchTimelineProps> = ({
   matches, profile, isSelectionMode, selectedMatchIds, deleteConfirmId, expandedMatchIds,
   onSelectMatch, onShare, onShareTournament, onEditTournament, onEdit, onTrashClick, onConfirmDelete, onCancelDelete, onToggleExpansion, onOpenVideo, onOpponentClick, onSaveMatchLabel,
-  scrollToMatchId, onScrollToMatchDone, isFiltered, journals = [], onAddJournal, onImportProForMatch, onToggleProDrill
+  scrollToMatchId, onScrollToMatchDone, isFiltered, journals = [], onAddJournal, onImportProForMatch, onToggleProDrill, isReadOnly = false
 }) => {
   const { t, language } = useLanguage();
   
@@ -1179,9 +1180,9 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
                               {match.proAnalysis ? (
                                 <ProTelemetryPanel
                                   analysis={match.proAnalysis}
-                                  onToggleDrill={onToggleProDrill ? (drillId) => onToggleProDrill(match.id, drillId) : undefined}
+                                  onToggleDrill={!isReadOnly && onToggleProDrill ? (drillId) => onToggleProDrill(match.id, drillId) : undefined}
                                 />
-                              ) : onImportProForMatch ? (
+                              ) : !isReadOnly && onImportProForMatch ? (
                                 <div className="pt-1">
                                   <button
                                     type="button"

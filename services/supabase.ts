@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
-import { MatchData, UserProfile, JournalEntry, CoachReport, MatchPhoto } from '../types';
+import { MatchData, UserProfile, JournalEntry, CoachReport, MatchPhoto, FamilyShare, AccessRole } from '../types';
 import { sanitizeMatchData } from '../utils/sanitize';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -103,6 +103,19 @@ export async function compressImageToWebP(
   });
 }
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || '');
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function uploadMatchPhoto(
   userId: string,
   matchId: string,
@@ -114,8 +127,47 @@ export async function uploadMatchPhoto(
 
   const webpBlob = await compressImageToWebP(file, 1400, 0.82);
   const photoId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const storagePath = `${userId}/matches/${matchId}/${photoId}.webp`;
+  const relPath = `matches/${matchId}/${photoId}.webp`;
 
+  // 1. Try Cloudflare R2 via /api/photo first (10GB free, zero egress!)
+  try {
+    const { data: sessData } = await sb.auth.getSession();
+    const token = sessData.session?.access_token;
+    if (token) {
+      const base64 = await blobToBase64(webpBlob);
+      const r2Res = await fetch('/api/photo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          path: relPath,
+          base64,
+          contentType: 'image/webp',
+        }),
+      });
+      if (r2Res.ok) {
+        const json = await r2Res.json();
+        return {
+          id: photoId,
+          url: json.url,
+          storagePath: json.storagePath,
+          caption: caption || '',
+          uploadedAt: Date.now(),
+        };
+      }
+      // If 501 (R2 not configured yet), silently fall back to Supabase Storage below
+      if (r2Res.status !== 501 && r2Res.status !== 404) {
+        console.warn('R2 upload returned', r2Res.status, '— falling back to Supabase Storage');
+      }
+    }
+  } catch {
+    // Network / local dev fallback to Supabase Storage
+  }
+
+  // 2. Fallback: Supabase Storage bucket
+  const storagePath = `${userId}/${relPath}`;
   const { error } = await sb.storage.from(MEDIA_BUCKET).upload(storagePath, webpBlob, {
     contentType: 'image/webp',
     upsert: true,
@@ -137,6 +189,25 @@ export async function deleteMatchPhotoFromStorage(storagePath?: string): Promise
   if (!storagePath) return;
   const sb = getSupabase();
   if (!sb) return;
+
+  if (storagePath.startsWith('r2:')) {
+    try {
+      const { data: sessData } = await sb.auth.getSession();
+      const token = sessData.session?.access_token;
+      if (token) {
+        await fetch('/api/photo', {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ storagePath }),
+        });
+      }
+    } catch { /* ignore */ }
+    return;
+  }
+
   await sb.storage.from(MEDIA_BUCKET).remove([storagePath]);
 }
 
@@ -184,18 +255,44 @@ export async function pullAllCloudData(userId: string): Promise<CloudSnapshot | 
   const sb = getSupabase();
   if (!sb) return null;
 
-  const [profRes, matchRes, jourRes, repRes, setRes] = await Promise.all([
-    sb.from('profiles').select('data').eq('user_id', userId),
-    sb.from('matches').select('data').eq('user_id', userId),
-    sb.from('journals').select('profile_id, data').eq('user_id', userId),
-    sb.from('coach_reports').select('data').eq('user_id', userId),
+  // Notice: no `.eq('user_id', userId)` filter on profiles/matches/journals/coach_reports
+  // because Supabase RLS automatically returns BOTH owned rows AND rows shared via `family_shares`!
+  const [profRes, matchRes, jourRes, repRes, setRes, shareRes] = await Promise.all([
+    sb.from('profiles').select('user_id, data'),
+    sb.from('matches').select('user_id, data'),
+    sb.from('journals').select('user_id, profile_id, data'),
+    sb.from('coach_reports').select('user_id, data'),
     sb.from('user_settings').select('coach_avatars').eq('user_id', userId).maybeSingle(),
+    sb.from('family_shares').select('*'),
   ]);
 
   if (profRes.error) throw new Error(profRes.error.message);
   if (matchRes.error) throw new Error(matchRes.error.message);
 
-  const profiles = (profRes.data || []).map((r: any) => r.data as UserProfile);
+  // Build lookup of shared owner_id -> { role, owner_email }
+  const shareByOwner = new Map<string, { role: 'viewer' | 'editor'; owner_email: string }>();
+  if (!shareRes.error && Array.isArray(shareRes.data)) {
+    (shareRes.data as FamilyShare[]).forEach((fs) => {
+      if (fs.owner_id !== userId) {
+        shareByOwner.set(fs.owner_id, { role: fs.role, owner_email: fs.owner_email });
+      }
+    });
+  }
+
+  const profiles = (profRes.data || []).map((r: any) => {
+    const raw = r.data as UserProfile;
+    const ownerId = r.user_id as string;
+    const isOwner = ownerId === userId;
+    const shareInfo = shareByOwner.get(ownerId);
+    const accessRole: AccessRole = isOwner ? 'owner' : (shareInfo?.role || 'viewer');
+    return {
+      ...raw,
+      _ownerId: ownerId,
+      _ownerEmail: shareInfo?.owner_email,
+      _accessRole: accessRole,
+    };
+  });
+
   const matches = (matchRes.data || []).map((r: any) => sanitizeMatchData(r.data as MatchData).match);
 
   const journalsByProfile: Record<string, JournalEntry[]> = {};
@@ -209,6 +306,69 @@ export async function pullAllCloudData(userId: string): Promise<CloudSnapshot | 
   const coachAvatars = (setRes.data?.coach_avatars as Record<string, string>) || {};
 
   return { profiles, matches, journalsByProfile, coachReports, coachAvatars };
+}
+
+// ── Family Sharing Management (Owner invites Wife / Grandparents / Coach) ───
+
+export async function getMyFamilyShares(ownerId: string): Promise<FamilyShare[]> {
+  const sb = getSupabase();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from('family_shares')
+    .select('*')
+    .eq('owner_id', ownerId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    console.warn('family_shares table not migrated yet:', error.message);
+    return [];
+  }
+  return (data || []) as FamilyShare[];
+}
+
+export async function inviteFamilyMember(
+  ownerId: string,
+  ownerEmail: string,
+  memberEmail: string,
+  role: 'viewer' | 'editor'
+): Promise<{ data?: FamilyShare; error?: string }> {
+  const sb = getSupabase();
+  if (!sb) return { error: 'Supabase not configured' };
+  const cleanEmail = memberEmail.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { error: 'Please enter a valid Gmail address' };
+  }
+  const { data, error } = await sb
+    .from('family_shares')
+    .upsert(
+      {
+        owner_id: ownerId,
+        owner_email: ownerEmail.trim().toLowerCase(),
+        member_email: cleanEmail,
+        role,
+      },
+      { onConflict: 'owner_id,member_email' }
+    )
+    .select()
+    .single();
+  if (error) return { error: error.message };
+  return { data: data as FamilyShare };
+}
+
+export async function updateFamilyMemberRole(
+  shareId: string,
+  role: 'viewer' | 'editor'
+): Promise<{ error?: string }> {
+  const sb = getSupabase();
+  if (!sb) return { error: 'Supabase not configured' };
+  const { error } = await sb.from('family_shares').update({ role }).eq('id', shareId);
+  return error ? { error: error.message } : {};
+}
+
+export async function removeFamilyMember(shareId: string): Promise<{ error?: string }> {
+  const sb = getSupabase();
+  if (!sb) return { error: 'Supabase not configured' };
+  const { error } = await sb.from('family_shares').delete().eq('id', shareId);
+  return error ? { error: error.message } : {};
 }
 
 export async function pushProfileToCloud(userId: string, profile: UserProfile): Promise<UserProfile> {

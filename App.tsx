@@ -29,6 +29,7 @@ import {
   deleteJournalFromCloud,
 } from './services/supabase';
 import ProImportModal from './components/ProImportModal';
+import FamilyShareModal from './components/FamilyShareModal';
 import TeamAgeFilter from './components/TeamAgeFilter';
 import { filterMatchesByAgeAndTeams } from './utils/ageGroup';
 
@@ -106,6 +107,7 @@ const App: React.FC = () => {
   const [showSeasonShare, setShowSeasonShare] = useState(false);
   const [showProImport, setShowProImport] = useState(false);
   const [proImportTargetMatchId, setProImportTargetMatchId] = useState<string | null>(null);
+  const [showFamilyShare, setShowFamilyShare] = useState(false);
 
   useEffect(() => {
     const profiles = getAllProfiles();
@@ -370,13 +372,13 @@ const App: React.FC = () => {
       const updatedMatch: MatchData = { ...data, id: editingMatch.id, profileId: activeProfile.id, updatedAt: Date.now() };
       const updatedList = updateMatchInStorage(updatedMatch);
       setMatches(updatedList);
-      if (user) pushMatchToCloud(user.id, updatedMatch).catch(console.error);
+      if (user && cloudOwnerId && !isReadOnly) pushMatchToCloud(cloudOwnerId, updatedMatch).catch(console.error);
       showToast(t.save + ' ' + t.done, 'success');
     } else {
       const createdMatch: MatchData = { ...data, id: Date.now().toString(), profileId: activeProfile.id, updatedAt: Date.now() };
       const updatedList = addMatchToStorage(createdMatch);
       setMatches(updatedList);
-      if (user) pushMatchToCloud(user.id, createdMatch).catch(console.error);
+      if (user && cloudOwnerId && !isReadOnly) pushMatchToCloud(cloudOwnerId, createdMatch).catch(console.error);
       showToast(t.addFirstMatch + ' ' + t.done, 'success');
     }
     setIsFormOpen(false);
@@ -612,6 +614,10 @@ const App: React.FC = () => {
     return newId;
   };
 
+  const isReadOnly = activeProfile?._accessRole === 'viewer';
+  const isOwnerProfile = !activeProfile?._accessRole || activeProfile._accessRole === 'owner';
+  const cloudOwnerId = activeProfile?._ownerId || user?.id;
+
   const activeTeam = selectedTeamIds.length === 1
       ? getTeamById(activeProfile?.teams || [], selectedTeamIds[0])
       : activeProfile?.teams?.[0];
@@ -673,6 +679,13 @@ const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Read-Only Shared Family Banner */}
+      {isReadOnly && (
+        <div className="bg-blue-600 text-white text-[11px] font-bold px-4 py-1.5 text-center flex items-center justify-center gap-2 flex-none shadow-sm">
+          <span>👀 {language === 'zh' ? '家庭共享（唯讀模式）— 可自由瀏覽戰報、相簿、數據及下載分享卡' : 'Family Shared (View Only) — Browse matches, photos, stats & share cards'}</span>
+        </div>
+      )}
+
       {/* CONTENT */}
       <main className="flex-1 overflow-y-auto pb-40 relative bg-slate-100 w-full min-h-0">
         <div className="max-w-2xl mx-auto min-h-full">
@@ -728,7 +741,7 @@ const App: React.FC = () => {
                       )}
                   </div>
                 )}
-                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={openEditForm} onTrashClick={handleTrashClick} onConfirmDelete={handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || selectedAge !== 'all')} journals={journals} onImportProForMatch={(matchId) => { setProImportTargetMatchId(matchId); setShowProImport(true); }} onToggleProDrill={handleToggleProDrill} />
+                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={isReadOnly ? () => {} : openEditForm} onTrashClick={isReadOnly ? () => {} : handleTrashClick} onConfirmDelete={isReadOnly ? () => {} : handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={isReadOnly ? undefined : handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || selectedAge !== 'all')} journals={journals} onImportProForMatch={isReadOnly ? undefined : (matchId) => { setProImportTargetMatchId(matchId); setShowProImport(true); }} onToggleProDrill={isReadOnly ? undefined : handleToggleProDrill} isReadOnly={isReadOnly} />
             </div>
             )}
             
@@ -744,7 +757,7 @@ const App: React.FC = () => {
                 </div>
              )}
 
-            {!isSelectionMode && activeTab === 'matches' && (
+            {!isSelectionMode && !isReadOnly && activeTab === 'matches' && (
                 <div className="fixed bottom-24 right-6 z-40 flex flex-col gap-3 items-end">
                     <button onClick={() => setShowQuickLog(true)}
                         className="bg-amber-400 hover:bg-amber-500 text-white font-black px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 text-xs transition-transform hover:scale-105 active:scale-95">
@@ -815,11 +828,21 @@ const App: React.FC = () => {
                           </div>
                           <h2 className="text-xl font-bold text-slate-800 mb-6">{activeProfile?.name}</h2>
                           
-                          <button onClick={() => { setIsSettingsOpen(false); setProImportTargetMatchId(null); setShowProImport(true); }} className="w-full py-3 bg-slate-900 text-amber-300 font-bold mb-3 hover:bg-slate-800 transition-colors rounded-xl flex items-center justify-center gap-2 shadow-sm">
-                              <i className="fas fa-bolt text-xs" />
-                              {language === 'zh' ? '匯入 AI Pro 影片數據' : 'Import AI Pro Video Data'}
-                          </button>
-                          <button onClick={() => { setIsSettingsOpen(false); handleEditProfile(); }} className="w-full py-3 text-blue-600 font-bold mb-3 hover:bg-blue-50 transition-colors rounded-xl">{t.editProfile || 'Edit Profile'}</button>
+                          {!isReadOnly && (
+                            <button onClick={() => { setIsSettingsOpen(false); setProImportTargetMatchId(null); setShowProImport(true); }} className="w-full py-3 bg-slate-900 text-amber-300 font-bold mb-3 hover:bg-slate-800 transition-colors rounded-xl flex items-center justify-center gap-2 shadow-sm">
+                                <i className="fas fa-bolt text-xs" />
+                                {language === 'zh' ? '匯入 AI Pro 影片數據' : 'Import AI Pro Video Data'}
+                            </button>
+                          )}
+                          {user && isOwnerProfile && (
+                            <button onClick={() => { setIsSettingsOpen(false); setShowFamilyShare(true); }} className="w-full py-3 bg-blue-50 text-blue-700 border border-blue-200 font-bold mb-3 hover:bg-blue-100 transition-colors rounded-xl flex items-center justify-center gap-2">
+                                <i className="fas fa-users text-xs" />
+                                {language === 'zh' ? '👨‍👩‍👦 家庭共享與權限管理' : '👨‍👩‍👦 Family Sharing'}
+                            </button>
+                          )}
+                          {!isReadOnly && (
+                            <button onClick={() => { setIsSettingsOpen(false); handleEditProfile(); }} className="w-full py-3 text-blue-600 font-bold mb-3 hover:bg-blue-50 transition-colors rounded-xl">{t.editProfile || 'Edit Profile'}</button>
+                          )}
                           <button onClick={() => { setIsSettingsOpen(false); handleSwitchUser(); }} className="w-full py-3 text-slate-600 font-bold mb-3 hover:bg-slate-50 transition-colors rounded-xl">{t.switchUser}</button>
                           <button onClick={() => { setIsSettingsOpen(false); setSyncSubset(null); setIsSyncOpen(true); }} className="w-full py-3 text-slate-600 font-bold hover:bg-slate-50 transition-colors rounded-xl relative">
                               {t.importExport || 'Import/Export'}
@@ -889,6 +912,7 @@ const App: React.FC = () => {
       <MatchForm isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} onSubmit={handleFormSubmit} profile={activeProfile} initialData={editingMatch} previousMatches={matches} onAddTeammate={handleAddTeammate} />
       <SyncModal isOpen={isSyncOpen} onClose={() => setIsSyncOpen(false)} matches={matches} profile={activeProfile} onSyncComplete={handleSyncComplete} syncOnlyMatches={syncSubset} />
       <ProImportModal isOpen={showProImport} onClose={() => { setShowProImport(false); setProImportTargetMatchId(null); }} matches={matches} defaultMatchId={proImportTargetMatchId} onApply={handleApplyProTelemetry} />
+      <FamilyShareModal isOpen={showFamilyShare} onClose={() => setShowFamilyShare(false)} />
       <VideoModal isOpen={!!viewingVideoId} videoId={viewingVideoId} onClose={() => setViewingVideoId(null)} />
       
       {/* 單場分享 — mode="match" */}

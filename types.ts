@@ -21,11 +21,26 @@ export interface Team {
   isArchived?: boolean;
 }
 
+export type AccessRole = 'owner' | 'editor' | 'viewer';
+
+export interface FamilyShare {
+  id: string;
+  owner_id: string;
+  owner_email: string;
+  member_email: string;
+  role: 'viewer' | 'editor';
+  created_at: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
   avatar: string | null;
   teams: Team[];
+  // Cloud Family Sharing metadata (populated when synced from Supabase)
+  _ownerId?: string;
+  _ownerEmail?: string;
+  _accessRole?: AccessRole;
   // Legacy fields
   teamName?: string;
   jerseyNumber?: string;
