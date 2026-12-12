@@ -539,34 +539,98 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
                   </div>
                 )}
 
-                {/* Milestones */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
-                  <h3 className="text-xs font-black text-slate-800">
-                    {language === 'zh' ? '🏅 成長成就徽章牆' : '🏅 Growth Milestones'}
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="rounded-xl p-3 bg-amber-50 border border-amber-200 text-center">
-                      <div className="text-lg">🎩</div>
-                      <div className="text-sm font-black text-slate-800">{stats.hatTricks}</div>
-                      <div className="text-[10px] font-bold text-slate-500">{language === 'zh' ? '帽子戲法' : 'Hat-Tricks'}</div>
+                {/* 12-Badge Unlockable Trophy Wall (著燈 / 熄燈) */}
+                {(() => {
+                  // Compute longest consecutive scoring streak
+                  let curStreak = 0, bestStreak = 0;
+                  filteredMatches.forEach((m) => {
+                    if ((m.arthurGoals || 0) > 0) {
+                      curStreak++;
+                      if (curStreak > bestStreak) bestStreak = curStreak;
+                    } else {
+                      curStreak = 0;
+                    }
+                  });
+                  const maxGoalsOneMatch = Math.max(0, ...filteredMatches.map((m) => m.arthurGoals || 0));
+                  const maxAssistsOneMatch = Math.max(0, ...filteredMatches.map((m) => m.arthurAssists || 0));
+                  const maxRatingOneMatch = Math.max(0, ...filteredMatches.map((m) => m.rating || 0));
+                  const rainWins = filteredMatches.filter((m) => m.weather === 'rain' && getRes(m) === 'W').length;
+                  const bigWins = filteredMatches.filter((m) => (m.scoreMyTeam || 0) >= 7).length;
+
+                  const achievements = [
+                    { id: 'first_goal', icon: '⚽', zh: '首球開齋', en: 'First Goal', cur: stats.totalGoals, target: 1, unlocked: stats.totalGoals >= 1 },
+                    { id: 'hat_trick', icon: '🎩', zh: '帽子戲法', en: 'Hat-Trick', cur: stats.hatTricks, target: 1, unlocked: stats.hatTricks >= 1, sub: stats.hatTricks > 1 ? `×${stats.hatTricks}` : undefined },
+                    { id: 'five_goals', icon: '👑', zh: '五子登科', en: '5-Goal Haul', cur: maxGoalsOneMatch, target: 5, unlocked: maxGoalsOneMatch >= 5 },
+                    { id: 'playmaker', icon: '🎯', zh: '助攻大師', en: '2+ Assists', cur: maxAssistsOneMatch, target: 2, unlocked: maxAssistsOneMatch >= 2 },
+                    { id: 'streak3', icon: '🔥', zh: '連續3場入波', en: '3-Game Streak', cur: bestStreak, target: 3, unlocked: bestStreak >= 3 },
+                    { id: 'motm3', icon: '🏆', zh: '最佳球員×3', en: 'MOTM ×3', cur: stats.motmCount, target: 3, unlocked: stats.motmCount >= 3 },
+                    { id: 'rain_king', icon: '🌧️', zh: '雨戰戰士', en: 'Rain Warrior', cur: rainWins, target: 3, unlocked: rainWins >= 3 },
+                    { id: 'rating95', icon: '⭐', zh: '9.5+ 滿分戰', en: '9.5+ Rating', cur: maxRatingOneMatch, target: 9.5, unlocked: maxRatingOneMatch >= 9.5 },
+                    { id: 'goals20', icon: '🚀', zh: '20球里程碑', en: '20 Goals', cur: stats.totalGoals, target: 20, unlocked: stats.totalGoals >= 20 },
+                    { id: 'goals50', icon: '💎', zh: '50球殿堂', en: '50 Goals', cur: stats.totalGoals, target: 50, unlocked: stats.totalGoals >= 50 },
+                    { id: 'iron25', icon: '👟', zh: '25場鐵人', en: '25 Matches', cur: stats.n, target: 25, unlocked: stats.n >= 25 },
+                    { id: 'goalfest', icon: '🏟️', zh: '球隊狂入7球', en: '7+ Team Goals', cur: bigWins, target: 1, unlocked: bigWins >= 1, sub: bigWins > 1 ? `×${bigWins}` : undefined },
+                  ];
+                  const unlockedCount = achievements.filter((a) => a.unlocked).length;
+
+                  return (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-black text-slate-800">
+                          {language === 'zh' ? '🏅 成長成就徽章牆' : '🏅 Achievement Trophy Wall'}
+                        </h3>
+                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">
+                          {language === 'zh' ? `已著燈 ${unlockedCount} / ${achievements.length}` : `${unlockedCount} / ${achievements.length} Lit`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {achievements.map((a) => {
+                          const pct = Math.min(100, Math.round((a.cur / a.target) * 100));
+                          return (
+                            <div
+                              key={a.id}
+                              className={`relative rounded-xl p-2.5 border text-center transition-all ${
+                                a.unlocked
+                                  ? 'bg-gradient-to-b from-amber-50 to-white border-amber-300 shadow-sm'
+                                  : 'bg-slate-50 border-slate-200 opacity-65'
+                              }`}
+                            >
+                              {a.unlocked ? (
+                                <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 text-white text-[8px] flex items-center justify-center font-black">
+                                  ✓
+                                </span>
+                              ) : (
+                                <span className="absolute top-1.5 right-1.5 text-[9px] text-slate-400">
+                                  <i className="fas fa-lock" />
+                                </span>
+                              )}
+                              <div className={`text-xl leading-none mt-0.5 ${a.unlocked ? '' : 'grayscale opacity-45'}`}>
+                                {a.icon}
+                              </div>
+                              <div className={`text-[11px] font-black mt-1.5 leading-tight ${a.unlocked ? 'text-slate-800' : 'text-slate-400'}`}>
+                                {language === 'zh' ? a.zh : a.en}
+                              </div>
+                              {a.unlocked ? (
+                                <div className="text-[9px] font-bold text-amber-600 mt-0.5">
+                                  {a.sub || (language === 'zh' ? '已達成' : 'Unlocked')}
+                                </div>
+                              ) : (
+                                <div className="mt-1.5 space-y-0.5">
+                                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                    <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <div className="text-[9px] font-bold text-slate-400">
+                                    {a.cur}/{a.target}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="rounded-xl p-3 bg-emerald-50 border border-emerald-200 text-center">
-                      <div className="text-lg">🔥</div>
-                      <div className="text-sm font-black text-slate-800">{stats.maxTouch || '—'}</div>
-                      <div className="text-[10px] font-bold text-slate-500">{language === 'zh' ? '單場最高觸球' : 'Peak Touches'}</div>
-                    </div>
-                    <div className="rounded-xl p-3 bg-blue-50 border border-blue-200 text-center">
-                      <div className="text-lg">🏆</div>
-                      <div className="text-sm font-black text-slate-800">{stats.motmCount}</div>
-                      <div className="text-[10px] font-bold text-slate-500">MOTM</div>
-                    </div>
-                    <div className="rounded-xl p-3 bg-violet-50 border border-violet-200 text-center">
-                      <div className="text-lg">⚡</div>
-                      <div className="text-sm font-black text-slate-800">{stats.proCount}</div>
-                      <div className="text-[10px] font-bold text-slate-500">{language === 'zh' ? 'Pro 影片核實' : 'Pro Verified'}</div>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </>
             )}
 

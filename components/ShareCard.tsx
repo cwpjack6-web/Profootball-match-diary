@@ -251,13 +251,27 @@ const ShareCard: React.FC<ShareCardProps> = ({
 
   const getScorersText = () => {
     if (!match || !matchTeam) return '';
-    const list: string[] = [];
-    if (match.arthurGoals > 0) list.push(`${profile.name} ×${match.arthurGoals}`);
-    match.scorers.forEach(s => {
-      const tm = matchTeam.roster.find((r: any) => r.id === s.teammateId);
-      if (tm) list.push(`${tm.name} ×${s.count}`);
+    const counts = new Map<string, number>();
+    if (match.arthurGoals > 0) {
+      counts.set(profile.name, match.arthurGoals);
+    }
+    (match.scorers || []).forEach((s: any) => {
+      if (s.type === 'own_goal_for' || s.type === 'own_goal_against' || s.type === 'assist') return;
+      if (s.playerId === 'arthur') return;
+      let name = '';
+      if (s.teammateId) {
+        const tm = matchTeam.roster.find((r: any) => r.id === s.teammateId);
+        name = tm?.name || '';
+      } else if (s.playerId) {
+        const tm = matchTeam.roster.find((r: any) => r.id === s.playerId);
+        name = tm?.name || s.name || '';
+      }
+      if (!name) return;
+      counts.set(name, (counts.get(name) || 0) + (s.count || 1));
     });
-    return list.join(' · ');
+    return Array.from(counts.entries())
+      .map(([n, c]) => (c > 1 ? `${n} ×${c}` : n))
+      .join(' · ');
   };
 
   // ── File handling ──────────────────────────────────────────────────────────
@@ -1165,57 +1179,87 @@ const ShareCard: React.FC<ShareCardProps> = ({
           <div ref={cardRef} className={`relative w-full h-full overflow-hidden flex flex-col ${isDarkText ? 'bg-amber-50' : 'bg-slate-900'}`}>
             {renderBackground()}
 
-            {/* ── CUSTOM TEMPLATE: MATCHDAY POSTER / SEASON WRAPPED ('hero') ── */}
+            {/* ── TEMPLATE 1: MATCHDAY POSTER ('hero' + match) ── */}
             {posterTemplate === 'hero' && mode === 'match' && match ? (
-              <div className="relative z-10 flex-1 flex flex-col justify-between p-5 text-white bg-gradient-to-t from-black/90 via-black/35 to-black/50">
-                {/* Giant subtle jersey watermark */}
+              <div className={`relative z-10 flex-1 flex flex-col justify-between p-4 text-white ${bgImage ? 'bg-gradient-to-t from-black/90 via-black/25 to-black/60' : 'bg-gradient-to-t from-black/80 via-transparent to-black/45'}`}>
+                {/* Giant subtle watermark */}
                 {shareView === 'personal' && matchTeam?.jerseyNumber && (
-                  <div className="absolute right-3 top-10 text-[110px] font-black text-white/10 leading-none select-none pointer-events-none">
+                  <div className="absolute right-3 top-12 text-[105px] font-black text-white/10 leading-none select-none pointer-events-none">
                     #{matchTeam.jerseyNumber}
                   </div>
                 )}
-                {/* Top bar */}
-                <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-widest shadow">
-                    FULL TIME · {resultLabel}
-                  </span>
-                  <span className="text-[11px] font-bold text-white/80">{match.date}</span>
+
+                {/* Top Broadcast Ribbon: Date + Format + Location */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-widest shadow">
+                      <i className="fas fa-futbol text-[9px]" /> FULL TIME · {resultLabel}
+                    </span>
+                    {vis.showLocation && match.location && (
+                      <div className="text-[10px] font-bold text-white/85 flex items-center gap-1" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
+                        <i className="fas fa-map-marker-alt text-amber-300 text-[9px]" />
+                        <span className="truncate max-w-[180px]">{match.location}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-right bg-black/45 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-white/15">
+                    <div className="text-[11px] font-black text-white leading-tight">{match.date}</div>
+                    {match.matchFormat && (
+                      <div className="text-[9px] font-bold text-amber-300 uppercase">{match.matchFormat}</div>
+                    )}
+                  </div>
                 </div>
 
-                {/* Bottom dramatic broadcast poster block */}
-                <div className="space-y-3">
-                  <div>
-                    <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
-                      {matchTeam?.name}
+                {/* Bottom Premier League Broadcast Scoreboard + Scorers */}
+                <div className="space-y-2.5">
+                  <div className="bg-slate-950/75 backdrop-blur-md rounded-2xl p-3.5 border-l-4 shadow-xl" style={{ borderLeftColor: teamHex }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-black uppercase tracking-wide text-amber-300 truncate">
+                          {matchTeam?.name}
+                        </div>
+                        <div className="text-xs font-extrabold text-white/85 truncate mt-0.5">
+                          vs {match.opponent}
+                        </div>
+                      </div>
+                      <div className="text-4xl font-black tracking-tight leading-none shrink-0 text-white" style={{ textShadow: '0 3px 12px rgba(0,0,0,0.8)' }}>
+                        {match.scoreMyTeam}<span className="text-amber-400 mx-1">–</span>{match.scoreOpponent}
+                      </div>
                     </div>
-                    <div className="flex items-baseline gap-3 mt-0.5">
-                      <span className="text-5xl font-black tracking-tight leading-none" style={{ textShadow: '0 4px 18px rgba(0,0,0,0.8)' }}>
-                        {match.scoreMyTeam} – {match.scoreOpponent}
-                      </span>
-                    </div>
-                    <div className="text-sm font-extrabold text-white/90 mt-1">
-                      vs {match.opponent}
-                    </div>
+
+                    {/* Scorers List (shown in BOTH Team and Personal modes!) */}
+                    {vis.showScoresheet && getScorersText() && (
+                      <div className="mt-2.5 pt-2 border-t border-white/15 text-[10px] font-bold text-slate-200 flex items-start gap-1.5 leading-snug">
+                        <span className="text-emerald-400 shrink-0">⚽</span>
+                        <span>{getScorersText()}</span>
+                      </div>
+                    )}
                   </div>
 
+                  {/* Personal Highlight Strip (STRICTLY Personal Mode Only) */}
                   {shareView === 'personal' && (
-                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/20">
-                      <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-xs font-black">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-sm text-[11px] font-black">
                         {profile.name}
                       </span>
-                      {match.arthurGoals > 0 && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-slate-950 text-xs font-black">
+                      {vis.showPersonalStats && match.arthurGoals > 0 && (
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black">
                           ⚽ {match.arthurGoals} {language === 'zh' ? '入球' : 'G'}
                         </span>
                       )}
-                      {match.arthurAssists > 0 && (
-                        <span className="px-2.5 py-1 rounded-full bg-indigo-400 text-slate-950 text-xs font-black">
+                      {vis.showPersonalStats && match.arthurAssists > 0 && (
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-400 text-slate-950 text-[11px] font-black">
                           👟 {match.arthurAssists} {language === 'zh' ? '助攻' : 'A'}
                         </span>
                       )}
-                      {match.rating > 0 && vis.showRating && (
-                        <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black">
+                      {vis.showRating && match.rating > 0 && (
+                        <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black">
                           ★ {match.rating}
+                        </span>
+                      )}
+                      {vis.showMotm && match.isMotm && (
+                        <span className="px-2.5 py-1 rounded-full bg-yellow-300 text-slate-950 text-[11px] font-black">
+                          🏆 MOTM
                         </span>
                       )}
                     </div>
@@ -1223,55 +1267,55 @@ const ShareCard: React.FC<ShareCardProps> = ({
                 </div>
               </div>
             ) : posterTemplate === 'hero' && mode === 'season' ? (
-              /* ── SPOTIFY WRAPPED STYLE SEASON RECAP ── */
-              <div className="relative z-10 flex-1 flex flex-col justify-between p-5 text-white bg-gradient-to-br from-emerald-950/90 via-indigo-950/90 to-fuchsia-950/90">
+              /* ── SPOTIFY WRAPPED STYLE SEASON RECAP (Photo-friendly!) ── */
+              <div className={`relative z-10 flex-1 flex flex-col justify-between p-5 text-white ${bgImage ? 'bg-gradient-to-br from-emerald-950/75 via-indigo-950/60 to-fuchsia-950/85' : 'bg-gradient-to-br from-emerald-950/90 via-indigo-950/90 to-fuchsia-950/90'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-widest">
+                  <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-widest shadow">
                     🎁 SEASON WRAPPED
                   </span>
-                  <span className="text-[11px] font-bold text-white/75">{title || new Date().getFullYear()}</span>
+                  <span className="text-[11px] font-bold text-white/85">{title || new Date().getFullYear()}</span>
                 </div>
 
                 <div className="space-y-3 my-auto">
-                  <div className="text-2xl font-black leading-tight">
+                  <div className="text-2xl font-black leading-tight" style={{ textShadow: '0 2px 10px rgba(0,0,0,0.6)' }}>
                     {shareView === 'personal' ? profile.name : (title || 'OUR TEAM')}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                    <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                       <div className="text-3xl font-black text-amber-300 leading-none">{seasonStats.total}</div>
-                      <div className="text-[10px] font-bold text-white/75 mt-1">{language === 'zh' ? '出戰場次' : 'MATCHES'}</div>
+                      <div className="text-[10px] font-bold text-white/80 mt-1">{language === 'zh' ? '出戰場次' : 'MATCHES'}</div>
                     </div>
-                    <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                    <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                       <div className="text-3xl font-black text-emerald-300 leading-none">{seasonStats.winRate}%</div>
-                      <div className="text-[10px] font-bold text-white/75 mt-1">{seasonStats.wins}W · {seasonStats.draws}D · {seasonStats.losses}L</div>
+                      <div className="text-[10px] font-bold text-white/80 mt-1">{seasonStats.wins}W · {seasonStats.draws}D · {seasonStats.losses}L</div>
                     </div>
                     {shareView === 'personal' ? (
                       <>
-                        <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                        <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                           <div className="text-3xl font-black text-white leading-none">{seasonStats.goals}</div>
-                          <div className="text-[10px] font-bold text-white/75 mt-1">⚽ {language === 'zh' ? '總入球' : 'GOALS'}</div>
+                          <div className="text-[10px] font-bold text-white/80 mt-1">⚽ {language === 'zh' ? '總入球' : 'GOALS'}</div>
                         </div>
-                        <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                        <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                           <div className="text-3xl font-black text-sky-300 leading-none">{seasonStats.assists}</div>
-                          <div className="text-[10px] font-bold text-white/75 mt-1">👟 {language === 'zh' ? '總助攻' : 'ASSISTS'}</div>
+                          <div className="text-[10px] font-bold text-white/80 mt-1">👟 {language === 'zh' ? '總助攻' : 'ASSISTS'}</div>
                         </div>
                       </>
                     ) : (
                       <>
-                        <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                        <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                           <div className="text-3xl font-black text-white leading-none">{seasonStats.teamGoals}</div>
-                          <div className="text-[10px] font-bold text-white/75 mt-1">⚽ {language === 'zh' ? '球隊總入球' : 'TEAM GOALS'}</div>
+                          <div className="text-[10px] font-bold text-white/80 mt-1">⚽ {language === 'zh' ? '球隊總入球' : 'TEAM GOALS'}</div>
                         </div>
-                        <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/15">
+                        <div className="bg-black/35 backdrop-blur-md rounded-2xl p-3 border border-white/15">
                           <div className="text-3xl font-black text-rose-300 leading-none">{seasonStats.teamConceded}</div>
-                          <div className="text-[10px] font-bold text-white/75 mt-1">🛡️ {language === 'zh' ? '總失球' : 'CONCEDED'}</div>
+                          <div className="text-[10px] font-bold text-white/80 mt-1">🛡️ {language === 'zh' ? '總失球' : 'CONCEDED'}</div>
                         </div>
                       </>
                     )}
                   </div>
 
                   {/* Fun Superpower Pill */}
-                  <div className="bg-amber-400/20 border border-amber-300/40 rounded-xl px-3 py-2 text-center">
+                  <div className="bg-amber-400/20 backdrop-blur-md border border-amber-300/40 rounded-xl px-3 py-2 text-center">
                     <div className="text-[9px] font-black uppercase tracking-widest text-amber-200">
                       {language === 'zh' ? '本季專屬稱號' : 'SEASON SUPERPOWER'}
                     </div>
@@ -1281,37 +1325,54 @@ const ShareCard: React.FC<ShareCardProps> = ({
                   </div>
                 </div>
 
-                <div className="text-[10px] font-bold text-white/50 text-center">
+                <div className="text-[10px] font-bold text-white/60 text-center">
                   ProFootball Match Diary
                 </div>
               </div>
             ) : posterTemplate === 'opta' && (mode === 'match' || mode === 'season') ? (
-              /* ── OPTA / FOTMOB PRO TELEMETRY CARD ── */
-              <div className="relative z-10 flex-1 flex flex-col justify-between p-4 text-white bg-[#0b0e16]/95">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              /* ── OPTA / FOTMOB GLASS HUD CARD (Photo clearly visible behind translucent HUD!) ── */
+              <div className={`relative z-10 flex-1 flex flex-col justify-between p-4 text-white ${bgImage ? 'bg-gradient-to-b from-[#0b0e16]/75 via-[#0b0e16]/25 to-[#0b0e16]/92' : 'bg-[#0b0e16]/90'}`}>
+                {/* Top HUD Bar */}
+                <div className="flex items-center justify-between bg-slate-950/65 backdrop-blur-md border border-cyan-400/25 rounded-xl px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">
-                      OPTA PRO TELEMETRY
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+                    <span className="text-[10px] font-black uppercase tracking-widest text-cyan-300">
+                      OPTA ANALYTICS
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold text-slate-400">
-                    {mode === 'match' && match ? match.date : (title || new Date().getFullYear())}
+                  <span className="text-[10px] font-bold text-slate-200">
+                    {mode === 'match' && match ? `${match.date}${match.matchFormat ? ` · ${match.matchFormat}` : ''}` : (title || new Date().getFullYear())}
                   </span>
                 </div>
 
                 {mode === 'match' && match ? (
-                  <div className="my-auto space-y-3">
-                    <div className="text-center">
-                      <div className="text-[11px] font-bold text-slate-400">{matchTeam?.name} vs {match.opponent}</div>
-                      <div className="text-4xl font-black text-white mt-0.5 tracking-tight">
-                        {match.scoreMyTeam} – {match.scoreOpponent}
+                  <div className="mt-auto space-y-2.5">
+                    {/* Floating Frosted Scoreboard */}
+                    <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl p-3 text-center">
+                      <div className="text-[11px] font-black text-cyan-300 uppercase tracking-wide">
+                        {matchTeam?.name} <span className="text-slate-400 font-bold">vs</span> {match.opponent}
                       </div>
-                      <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-black" style={{ backgroundColor: `${resultColor}33`, color: resultColor }}>
-                        {resultLabel}
-                      </span>
+                      <div className="flex items-center justify-center gap-3 mt-1">
+                        <span className="text-4xl font-black text-white tracking-tight leading-none">
+                          {match.scoreMyTeam} – {match.scoreOpponent}
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black" style={{ backgroundColor: `${resultColor}33`, color: resultColor }}>
+                          {resultLabel}
+                        </span>
+                      </div>
+                      {vis.showLocation && match.location && (
+                        <div className="text-[9px] text-slate-300 font-semibold mt-1 truncate">
+                          <i className="fas fa-map-marker-alt text-cyan-400 mr-1" />{match.location}
+                        </div>
+                      )}
+                      {vis.showScoresheet && getScorersText() && (
+                        <div className="mt-2 pt-1.5 border-t border-white/10 text-[10px] font-bold text-emerald-300 leading-snug">
+                          ⚽ {getScorersText()}
+                        </div>
+                      )}
                     </div>
 
+                    {/* Personal Telemetry HUD (STRICTLY Personal Mode Only) */}
                     {shareView === 'personal' && match.proAnalysis ? (() => {
                       const p = match.proAnalysis;
                       const shotPct = p.s ? Math.round((p.sot / p.s) * 100) : 0;
@@ -1319,38 +1380,38 @@ const ShareCard: React.FC<ShareCardProps> = ({
                       const dribPct = p.da ? Math.round((p.dw / p.da) * 100) : 0;
                       const defTotal = p.press + p.tkl + p.rec;
                       const traits = [shotPct, passPct, dribPct, Math.min(100, defTotal * 3), p.s ? Math.round((p.g / p.s) * 100) : 0, Math.min(100, (p.carry + p.dw) * 5)];
-                      const cx = 75, cy = 62, R = 44;
+                      const cx = 62, cy = 50, R = 36;
                       const angs = [-90, -30, 30, 90, 150, 210].map(a => a * Math.PI / 180);
                       const pt = (r: number, a: number) => `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
                       return (
-                        <div className="space-y-2.5">
-                          <div className="bg-[#131824] border border-slate-800 rounded-xl p-2 flex items-center gap-2">
-                            <svg viewBox="0 0 150 124" className="w-28 h-24 shrink-0">
+                        <div className="space-y-2">
+                          <div className="bg-slate-950/75 backdrop-blur-md border border-cyan-400/25 rounded-xl p-2 flex items-center gap-2">
+                            <svg viewBox="0 0 124 100" className="w-24 h-20 shrink-0">
                               {[1, 0.55].map(sc => (
-                                <polygon key={sc} points={angs.map(a => pt(R * sc, a)).join(' ')} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="1" />
+                                <polygon key={sc} points={angs.map(a => pt(R * sc, a)).join(' ')} fill="none" stroke="rgba(148,163,184,0.3)" strokeWidth="1" />
                               ))}
-                              <polygon points={traits.map((v, i) => pt(R * Math.max(0.15, v / 100), angs[i])).join(' ')} fill="rgba(244,63,94,0.45)" stroke="#fb7185" strokeWidth="2" />
+                              <polygon points={traits.map((v, i) => pt(R * Math.max(0.15, v / 100), angs[i])).join(' ')} fill="rgba(34,211,238,0.35)" stroke="#22d3ee" strokeWidth="2" />
                             </svg>
-                            <div className="flex-1 space-y-1 text-left">
+                            <div className="flex-1 space-y-0.5 text-left">
                               <div className="text-xs font-black text-amber-300">{profile.name}</div>
-                              <div className="text-[11px] font-bold text-slate-200">⚽ {match.arthurGoals}G · 👟 {match.arthurAssists}A {match.rating ? `· ★${match.rating}` : ''}</div>
-                              <div className="text-[10px] text-slate-400">{p.touches} Touches ({p.box} Box)</div>
+                              <div className="text-[11px] font-bold text-white">⚽ {match.arthurGoals}G · 👟 {match.arthurAssists}A {match.rating ? `· ★${match.rating}` : ''}</div>
+                              <div className="text-[10px] text-cyan-200 font-semibold">{p.touches} Touches ({p.box} Box)</div>
                             </div>
                           </div>
                           <div className="grid grid-cols-4 gap-1.5 text-center">
-                            <div className="bg-[#131824] border border-slate-800 rounded-lg py-2">
+                            <div className="bg-slate-950/80 backdrop-blur-md border border-white/10 rounded-lg py-1.5">
                               <div className="text-xs font-black text-amber-300">{shotPct}%</div>
                               <div className="text-[8px] font-bold text-slate-400">SHOT OT</div>
                             </div>
-                            <div className="bg-[#131824] border border-slate-800 rounded-lg py-2">
+                            <div className="bg-slate-950/80 backdrop-blur-md border border-white/10 rounded-lg py-1.5">
                               <div className="text-xs font-black text-emerald-400">{passPct}%</div>
                               <div className="text-[8px] font-bold text-slate-400">PASS</div>
                             </div>
-                            <div className="bg-[#131824] border border-slate-800 rounded-lg py-2">
-                              <div className="text-xs font-black text-sky-400">{dribPct}%</div>
+                            <div className="bg-slate-950/80 backdrop-blur-md border border-white/10 rounded-lg py-1.5">
+                              <div className="text-xs font-black text-cyan-300">{dribPct}%</div>
                               <div className="text-[8px] font-bold text-slate-400">1v1 WON</div>
                             </div>
-                            <div className="bg-[#131824] border border-slate-800 rounded-lg py-2">
+                            <div className="bg-slate-950/80 backdrop-blur-md border border-white/10 rounded-lg py-1.5">
                               <div className="text-xs font-black text-lime-400">{p.press}</div>
                               <div className="text-[8px] font-bold text-slate-400">PRESS</div>
                             </div>
@@ -1359,94 +1420,109 @@ const ShareCard: React.FC<ShareCardProps> = ({
                       );
                     })() : shareView === 'personal' ? (
                       <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="bg-[#131824] border border-slate-800 rounded-xl py-3">
-                          <div className="text-xl font-black text-emerald-400">{match.arthurGoals}</div>
-                          <div className="text-[9px] font-bold text-slate-400">GOALS</div>
+                        <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl py-2.5">
+                          <div className="text-lg font-black text-emerald-400">{match.arthurGoals}</div>
+                          <div className="text-[8px] font-bold text-slate-300">GOALS</div>
                         </div>
-                        <div className="bg-[#131824] border border-slate-800 rounded-xl py-3">
-                          <div className="text-xl font-black text-indigo-400">{match.arthurAssists}</div>
-                          <div className="text-[9px] font-bold text-slate-400">ASSISTS</div>
+                        <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl py-2.5">
+                          <div className="text-lg font-black text-indigo-400">{match.arthurAssists}</div>
+                          <div className="text-[8px] font-bold text-slate-300">ASSISTS</div>
                         </div>
-                        <div className="bg-[#131824] border border-slate-800 rounded-xl py-3">
-                          <div className="text-xl font-black text-amber-300">{match.rating || '—'}</div>
-                          <div className="text-[9px] font-bold text-slate-400">RATING</div>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Team Mode Opta Card — ZERO personal stats */
-                      <div className="bg-[#131824] border border-slate-800 rounded-xl p-3 text-center space-y-1.5">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
-                          {language === 'zh' ? '球隊賽事總覽' : 'TEAM MATCH SUMMARY'}
-                        </div>
-                        <div className="text-xs font-bold text-slate-200">
-                          {match.matchFormat || '5v5'} {match.location ? `· ${match.location}` : ''}
+                        <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl py-2.5">
+                          <div className="text-lg font-black text-amber-300">{match.rating || '—'}</div>
+                          <div className="text-[8px] font-bold text-slate-300">RATING</div>
                         </div>
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 ) : (
                   /* Season Opta Card */
-                  <div className="my-auto grid grid-cols-2 gap-2.5 text-center">
-                    <div className="bg-[#131824] border border-slate-800 rounded-xl p-3">
+                  <div className="mt-auto grid grid-cols-2 gap-2.5 text-center">
+                    <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl p-3">
                       <div className="text-2xl font-black text-white">{seasonStats.total}</div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase">Matches</div>
+                      <div className="text-[9px] font-bold text-slate-300 uppercase">Matches</div>
                     </div>
-                    <div className="bg-[#131824] border border-slate-800 rounded-xl p-3">
+                    <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl p-3">
                       <div className="text-2xl font-black text-emerald-400">{seasonStats.winRate}%</div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase">Win Rate</div>
+                      <div className="text-[9px] font-bold text-slate-300 uppercase">Win Rate</div>
                     </div>
-                    <div className="bg-[#131824] border border-slate-800 rounded-xl p-3">
+                    <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl p-3">
                       <div className="text-2xl font-black text-amber-300">{shareView === 'personal' ? seasonStats.goals : seasonStats.teamGoals}</div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase">{shareView === 'personal' ? 'Goals' : 'Team Goals'}</div>
+                      <div className="text-[9px] font-bold text-slate-300 uppercase">{shareView === 'personal' ? 'Goals' : 'Team Goals'}</div>
                     </div>
-                    <div className="bg-[#131824] border border-slate-800 rounded-xl p-3">
-                      <div className="text-2xl font-black text-sky-400">{shareView === 'personal' ? seasonStats.assists : `${seasonStats.wins}W-${seasonStats.draws}D-${seasonStats.losses}L`}</div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase">{shareView === 'personal' ? 'Assists' : 'Record'}</div>
+                    <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl p-3">
+                      <div className="text-2xl font-black text-cyan-300">{shareView === 'personal' ? seasonStats.assists : `${seasonStats.wins}W-${seasonStats.draws}D-${seasonStats.losses}L`}</div>
+                      <div className="text-[9px] font-bold text-slate-300 uppercase">{shareView === 'personal' ? 'Assists' : 'Record'}</div>
                     </div>
                   </div>
                 )}
 
-                <div className="text-[9px] font-bold text-slate-500 flex justify-between border-t border-slate-800 pt-2">
+                <div className="text-[9px] font-bold text-slate-300/80 flex justify-between pt-2">
                   <span>PROFOOTBALL MATCH DIARY</span>
                   <span>{shareView === 'team' ? 'TEAM EDITION' : 'PLAYER EDITION'}</span>
                 </div>
               </div>
             ) : posterTemplate === 'magazine' && (mode === 'match' || mode === 'season') ? (
-              /* ── MAGAZINE COVER EDITION ── */
-              <div className="relative z-10 flex-1 flex flex-col justify-between p-5 text-white bg-gradient-to-b from-black/70 via-black/25 to-black/90">
-                {/* Editorial Masthead */}
-                <div className="text-center border-b-2 border-amber-400 pb-2">
-                  <div className="text-[9px] font-black tracking-[0.35em] text-amber-300 uppercase">
-                    SPECIAL EDITION · {mode === 'match' && match ? match.date : new Date().getFullYear()}
+              /* ── AUTHENTIC GLOSSY FOOTBALL MAGAZINE COVER ── */
+              <div className={`relative z-10 flex-1 flex flex-col justify-between p-4 text-white ${bgImage ? 'bg-gradient-to-b from-black/75 via-transparent to-black/92' : 'bg-gradient-to-b from-black/70 via-black/25 to-black/90'}`}>
+                {/* Full-Width Magazine Masthead */}
+                <div className="relative">
+                  <div className="flex items-center justify-between bg-rose-600 text-white px-2.5 py-0.5 text-[9px] font-black tracking-widest uppercase">
+                    <span>MATCHDAY SPECIAL</span>
+                    <span>{mode === 'match' && match ? match.date : new Date().getFullYear()}</span>
                   </div>
-                  <div className="text-2xl font-black tracking-tight uppercase leading-none mt-0.5">
+                  <div className="text-center font-black text-4xl tracking-tighter uppercase leading-none py-1 border-b-2 border-amber-400" style={{ textShadow: '0 3px 10px rgba(0,0,0,0.85)' }}>
                     MATCHDAY
                   </div>
-                </div>
-
-                {/* Bottom Cover Headline + Quote */}
-                <div className="space-y-2.5">
-                  <div className="inline-block bg-rose-600 text-white text-[10px] font-black px-2.5 py-0.5 uppercase tracking-wider">
-                    {mode === 'match' && match
-                      ? (shareView === 'personal' && match.arthurGoals >= 3
-                          ? 'HAT-TRICK HERO!'
-                          : shareView === 'personal' && match.arthurGoals === 2
-                            ? 'CLINICAL BRACE'
-                            : isWin
-                              ? 'MATCHDAY VICTORY'
-                              : 'FIGHTING SPIRIT')
-                      : 'SEASON CHRONICLE'}
-                  </div>
-                  <div className="text-2xl font-black leading-tight uppercase" style={{ textShadow: '0 2px 12px rgba(0,0,0,0.85)' }}>
-                    {mode === 'match' && match
-                      ? `${matchTeam?.name} ${match.scoreMyTeam}–${match.scoreOpponent} ${match.opponent}`
-                      : `${shareView === 'personal' ? profile.name : (title || 'OUR TEAM')} · ${seasonStats.wins}W ${seasonStats.draws}D ${seasonStats.losses}L`}
-                  </div>
-                  {mode === 'match' && match && shareView === 'personal' && (match.kidInterview || match.dadComment) && (
-                    <div className="bg-black/60 backdrop-blur-sm border-l-4 border-amber-400 pl-3 pr-2 py-2 text-[11px] italic text-slate-100 leading-snug line-clamp-3">
-                      “{(match.kidInterview || match.dadComment).replace(/\n+/g, ' ').slice(0, 110)}”
+                  {/* Diagonal Corner Callout Ribbon */}
+                  {mode === 'match' && match && (
+                    <div className="absolute -right-1 top-14 bg-amber-400 text-slate-950 px-2.5 py-1 rounded-l-lg shadow-lg text-right">
+                      <div className="text-lg font-black leading-none">{match.scoreMyTeam}–{match.scoreOpponent}</div>
+                      <div className="text-[8px] font-black uppercase tracking-wider">{resultLabel}</div>
                     </div>
                   )}
+                </div>
+
+                {/* Bottom Magazine Cover Story + Scorers + Pull Quote */}
+                <div className="space-y-2">
+                  <div className="inline-block bg-amber-400 text-slate-950 text-[9px] font-black px-2 py-0.5 uppercase tracking-widest">
+                    {mode === 'match' && match
+                      ? (shareView === 'personal' && match.arthurGoals >= 3
+                          ? '★ HAT-TRICK HERO ★'
+                          : shareView === 'personal' && match.arthurGoals === 2
+                            ? '★ CLINICAL BRACE ★'
+                            : isWin
+                              ? '★ MATCHDAY VICTORY ★'
+                              : '★ FIGHTING SPIRIT ★')
+                      : '★ SEASON CHRONICLE ★'}
+                  </div>
+
+                  <div className="text-2xl font-black leading-tight uppercase tracking-tight" style={{ textShadow: '0 2px 12px rgba(0,0,0,0.9)' }}>
+                    {mode === 'match' && match
+                      ? `${matchTeam?.name} vs ${match.opponent}`
+                      : `${shareView === 'personal' ? profile.name : (title || 'OUR TEAM')} · ${seasonStats.wins}W ${seasonStats.draws}D ${seasonStats.losses}L`}
+                  </div>
+
+                  {/* Scorers Sub-Headline (shown in BOTH Team and Personal modes!) */}
+                  {mode === 'match' && match && vis.showScoresheet && getScorersText() && (
+                    <div className="bg-black/65 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border-l-4 border-emerald-400 text-[10px] font-extrabold text-emerald-300">
+                      ⚽ {language === 'zh' ? '入球名單：' : 'SCORERS: '}
+                      <span className="text-white">{getScorersText()}</span>
+                    </div>
+                  )}
+
+                  {/* Personal Quote Box (Personal Mode only) */}
+                  {mode === 'match' && match && shareView === 'personal' && (match.kidInterview || match.dadComment) && (
+                    <div className="bg-black/60 backdrop-blur-sm border-l-4 border-amber-400 pl-2.5 pr-2 py-1.5 text-[10px] italic text-slate-100 leading-snug line-clamp-2">
+                      “{(match.kidInterview || match.dadComment).replace(/\n+/g, ' ').slice(0, 95)}”
+                    </div>
+                  )}
+
+                  {/* Footer Barcode-style strip */}
+                  <div className="flex items-center justify-between text-[8px] font-bold text-white/60 pt-1 border-t border-white/15">
+                    <span>{mode === 'match' && match && vis.showLocation && match.location ? match.location : 'PROFOOTBALL EDITION'}</span>
+                    <span>{shareView === 'team' ? 'TEAM ISSUE' : `${profile.name.toUpperCase()} ISSUE`}</span>
+                  </div>
                 </div>
               </div>
             ) : (
