@@ -37,9 +37,12 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
     return `⚽ You're invited to ProFootball Match Diary Family Sharing!\n\nI've granted ${roleText} access to ${targetEmail}.\n\nOpen the link below and sign in with your Google account (${targetEmail}) to view our match diary & photo album:\n${appUrl}`;
   };
 
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
   const openWhatsAppInvite = (targetEmail: string, targetRole: 'viewer' | 'editor') => {
     const text = buildInviteMessage(targetEmail, targetRole);
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+    // api.whatsapp.com opens the native WhatsApp app directly on mobile
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
   const openEmailInvite = (targetEmail: string, targetRole: 'viewer' | 'editor') => {
@@ -48,7 +51,27 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
         ? '⚽ 邀請你加入 ProFootball Match Diary 家庭共享'
         : '⚽ Invitation to ProFootball Match Diary Family Sharing';
     const body = buildInviteMessage(targetEmail, targetRole);
-    window.location.href = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    if (isMobile) {
+      window.location.href = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    } else {
+      // Desktop browsers often have no default OS mail app configured — open Gmail web compose directly!
+      const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(targetEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const nativeShareInvite = async (targetEmail: string, targetRole: 'viewer' | 'editor') => {
+    const text = buildInviteMessage(targetEmail, targetRole);
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'ProFootball Match Diary',
+          text,
+        });
+        return;
+      } catch { /* user cancelled */ }
+    }
+    copyInviteLink(targetEmail, targetRole);
   };
 
   const copyInviteLink = async (targetEmail: string, targetRole: 'viewer' | 'editor') => {
@@ -219,23 +242,40 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
             >
               <div>{msg.text}</div>
               {msg.type === 'ok' && lastInvited && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openWhatsAppInvite(lastInvited.email, lastInvited.role)}
-                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    <i className="fab fa-whatsapp text-sm" />
-                    {language === 'zh' ? 'WhatsApp 邀請' : 'WhatsApp'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEmailInvite(lastInvited.email, lastInvited.role)}
-                    className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    <i className="fas fa-envelope text-xs" />
-                    {language === 'zh' ? '電郵發送邀請' : 'Send Email'}
-                  </button>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openWhatsAppInvite(lastInvited.email, lastInvited.role)}
+                      className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
+                    >
+                      <i className="fab fa-whatsapp text-sm" />
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEmailInvite(lastInvited.email, lastInvited.role)}
+                      className="py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
+                    >
+                      <i className="fas fa-envelope text-xs" />
+                      {language === 'zh' ? 'Gmail 邀請' : 'Gmail'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => nativeShareInvite(lastInvited.email, lastInvited.role)}
+                      className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-sm"
+                    >
+                      <i className={`fas ${copiedEmail === lastInvited.email ? 'fa-check text-emerald-400' : 'fa-copy'} text-xs`} />
+                      {copiedEmail === lastInvited.email
+                        ? (language === 'zh' ? '已複製' : 'Copied')
+                        : (language === 'zh' ? '複製訊息' : 'Copy')}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-emerald-700/80 font-medium leading-snug">
+                    {language === 'zh'
+                      ? '💡 電腦版會打開網頁版 Gmail / WhatsApp；喺手機操作會直接跳入 WhatsApp / 郵件 App。亦可以直接按「複製訊息」貼去任何群組。'
+                      : '💡 Desktop opens Gmail / WhatsApp Web; mobile opens the native apps directly. Or tap Copy to paste anywhere.'}
+                  </p>
                 </div>
               )}
             </div>
@@ -243,8 +283,15 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
 
           {/* Existing Shared Members */}
           <div className="space-y-2">
-            <div className="text-xs font-black text-slate-500 uppercase tracking-wider">
-              {language === 'zh' ? `已共享成員 (${shares.length})` : `Shared Members (${shares.length})`}
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-slate-500 uppercase tracking-wider">
+                {language === 'zh' ? `已共享成員 (${shares.length})` : `Shared Members (${shares.length})`}
+              </span>
+              {shares.length > 0 && (
+                <span className="text-[10px] text-slate-400 font-semibold">
+                  {language === 'zh' ? '點圖示：WhatsApp / Gmail / 複製' : 'Tap: WA / Gmail / Copy'}
+                </span>
+              )}
             </div>
             {loading ? (
               <p className="text-xs text-slate-400 text-center py-4">
