@@ -36,15 +36,18 @@ interface ShareCardProps {
 // ─── Background Presets ───────────────────────────────────────────────────────
 
 const BG_PRESETS = [
-  { id: 'pitch',    name: 'Pitch',     css: 'bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-green-700 via-green-800 to-green-950', icon: 'fa-futbol',      textDark: false },
-  { id: 'ucl',      name: 'Champions', css: 'bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-blue-900 via-indigo-950 to-slate-900', icon: 'fa-star',      textDark: false },
-  { id: 'modern',   name: 'Modern',    css: 'bg-gradient-to-br from-slate-800 via-gray-900 to-black',                                                        icon: 'fa-layer-group',textDark: false },
-  { id: 'fire',     name: 'Heat',      css: 'bg-gradient-to-tr from-orange-600 via-red-800 to-slate-900',                                                    icon: 'fa-fire',       textDark: false },
-  { id: 'neon',     name: 'Neon',      css: 'bg-black',                                                                                                      icon: 'fa-bolt',       textDark: false },
-  { id: 'retro',    name: 'Retro',     css: 'bg-amber-50',                                                                                                   icon: 'fa-newspaper',  textDark: true  },
-  { id: 'magazine', name: 'Magazine',  css: 'bg-white',                                                                                                      icon: 'fa-bookmark',   textDark: true  },
-  { id: 'ultra',    name: 'Ultra',     css: 'bg-[conic-gradient(from_225deg_at_60%_40%,_#0f0f1a,_#1a0a2e,_#0a1628,_#0f0f1a)]',                             icon: 'fa-gem',        textDark: false },
-  { id: 'dawn',     name: 'Dawn',      css: 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-100 via-orange-50 to-rose-100',       icon: 'fa-sun',        textDark: true  },
+  { id: 'opta',     name: 'Opta Pro',  css: 'bg-[radial-gradient(circle_at_80%_0%,_#1e293b_0%,_#0b0e16_65%)]',                                                  icon: 'fa-chart-line', textDark: false },
+  { id: 'wrapped',  name: 'Wrapped',   css: 'bg-[conic-gradient(from_140deg_at_50%_50%,_#064e3b,_#312e81,_#701a75,_#064e3b)]',                                    icon: 'fa-gift',       textDark: false },
+  { id: 'gold',     name: 'Gold Hero', css: 'bg-[radial-gradient(circle_at_top,_#78350f_0%,_#1c1917_55%,_#09090b_100%)]',                                        icon: 'fa-crown',      textDark: false },
+  { id: 'pitch',    name: 'Pitch',     css: 'bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-green-700 via-green-800 to-green-950',        icon: 'fa-futbol',     textDark: false },
+  { id: 'ucl',      name: 'Champions', css: 'bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-blue-900 via-indigo-950 to-slate-900',     icon: 'fa-star',       textDark: false },
+  { id: 'modern',   name: 'Modern',    css: 'bg-gradient-to-br from-slate-800 via-gray-900 to-black',                                                            icon: 'fa-layer-group',textDark: false },
+  { id: 'fire',     name: 'Heat',      css: 'bg-gradient-to-tr from-orange-600 via-red-800 to-slate-900',                                                        icon: 'fa-fire',       textDark: false },
+  { id: 'neon',     name: 'Neon',      css: 'bg-black',                                                                                                          icon: 'fa-bolt',       textDark: false },
+  { id: 'retro',    name: 'Retro',     css: 'bg-amber-50',                                                                                                       icon: 'fa-newspaper',  textDark: true  },
+  { id: 'magazine', name: 'Magazine',  css: 'bg-white',                                                                                                          icon: 'fa-bookmark',   textDark: true  },
+  { id: 'ultra',    name: 'Ultra',     css: 'bg-[conic-gradient(from_225deg_at_60%_40%,_#0f0f1a,_#1a0a2e,_#0a1628,_#0f0f1a)]',                                 icon: 'fa-gem',        textDark: false },
+  { id: 'dawn',     name: 'Dawn',      css: 'bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-100 via-orange-50 to-rose-100',           icon: 'fa-sun',        textDark: true  },
 ];
 
 // ─── Visibility toggle config ─────────────────────────────────────────────────
@@ -57,6 +60,7 @@ interface VisibilityOptions {
   showMotm: boolean;
   showLocation: boolean;
   showResult: boolean;        // WIN/DRAW/LOSS badge
+  showProTelemetry: boolean;  // Pro video telemetry strip
   // season
   showWinRate: boolean;
   showHighlights: boolean;
@@ -76,6 +80,7 @@ const DEFAULT_VISIBILITY: VisibilityOptions = {
   showMotm: true,
   showLocation: true,
   showResult: true,
+  showProTelemetry: true,
   showWinRate: true,
   showHighlights: true,
   showStatsFooter: true,
@@ -987,6 +992,7 @@ const ShareCard: React.FC<ShareCardProps> = ({
     { key: 'showPersonalStats',label: 'Goals/Assists',  icon: 'fa-futbol' },
     { key: 'showScoresheet',   label: 'Scoresheet',    icon: 'fa-list' },
     { key: 'showLocation',     label: t.location,      icon: 'fa-map-marker-alt' },
+    { key: 'showProTelemetry', label: 'Pro Telemetry', icon: 'fa-bolt' },
   ];
 
   const seasonVisToggles: Array<{ key: keyof VisibilityOptions; label: string; icon: string }> = [
@@ -1113,6 +1119,30 @@ const ShareCard: React.FC<ShareCardProps> = ({
           <div ref={cardRef} className={`relative w-full h-full overflow-hidden flex flex-col ${isDarkText ? 'bg-amber-50' : 'bg-slate-900'}`}>
             {renderBackground()}
             {mode === 'match' ? renderMatchCard() : mode === 'tournament' ? renderTournamentCard() : renderSeasonCard()}
+            {mode === 'match' && match?.proAnalysis && vis.showProTelemetry && (
+              <div className="absolute bottom-2.5 left-3 right-3 z-20 bg-slate-950/85 backdrop-blur-sm border border-amber-400/35 rounded-xl px-2.5 py-2 grid grid-cols-4 gap-1 text-center pointer-events-none shadow-lg">
+                <div>
+                  <div className="text-[11px] font-black text-white leading-none">{match.proAnalysis.touches}</div>
+                  <div className="text-[8px] font-bold text-slate-400 mt-0.5 uppercase">Touches</div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-black text-amber-300 leading-none">
+                    {match.proAnalysis.s ? Math.round((match.proAnalysis.sot / match.proAnalysis.s) * 100) : 0}%
+                  </div>
+                  <div className="text-[8px] font-bold text-slate-400 mt-0.5 uppercase">Shot OT</div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-black text-emerald-400 leading-none">
+                    {match.proAnalysis.da ? Math.round((match.proAnalysis.dw / match.proAnalysis.da) * 100) : 0}%
+                  </div>
+                  <div className="text-[8px] font-bold text-slate-400 mt-0.5 uppercase">1v1 Won</div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-black text-sky-400 leading-none">{match.proAnalysis.press}</div>
+                  <div className="text-[8px] font-bold text-slate-400 mt-0.5 uppercase">Press</div>
+                </div>
+              </div>
+            )}
           </div>
 
           {(bgImage || selectedPreset !== null) && (
@@ -1146,6 +1176,30 @@ const ShareCard: React.FC<ShareCardProps> = ({
             <div className="w-px h-4 bg-white/20 mx-1" />
             <button onClick={() => { setImgScale(1); setImgPos({ x: 0, y: 0 }); }}
               className="text-xs font-bold text-white/80 hover:text-white uppercase">Reset</button>
+          </div>
+        )}
+
+        {/* ── One-Tap Match Album Photos (if match has cloud photos) ── */}
+        {mode === 'match' && match?.photos && match.photos.length > 0 && (
+          <div className="bg-white/10 rounded-xl p-2.5 backdrop-blur-sm space-y-1.5">
+            <div className="text-[10px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+              <i className="fas fa-images" />
+              {language === 'zh' ? '一鍵套用本場比賽相簿相片作背景' : 'Use Match Album Photo as Background'}
+            </div>
+            <div className="flex gap-2 overflow-x-auto no-scrollbar">
+              {match.photos.map((photo) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => { setBgImage(photo.url); setSelectedPreset(null); }}
+                  className={`w-12 h-12 rounded-lg overflow-hidden shrink-0 border-2 transition-all ${
+                    bgImage === photo.url ? 'border-amber-300 scale-105 shadow-lg' : 'border-white/20 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <img src={photo.url} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

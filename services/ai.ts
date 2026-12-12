@@ -98,6 +98,43 @@ export const generateCoachReport = async (
   Player said: "${m.kidInterview || '—'}"`;
   }).join('\n\n');
 
+  // ── 1b. Pre-compute hard evidence summary for sharper, non-generic insights ─
+  const proMatches = matches.filter(m => Boolean(m.proAnalysis));
+  const proSummaryBlock = proMatches.length > 0 ? (() => {
+    const t = proMatches.reduce((acc, m) => {
+      const p = m.proAnalysis!;
+      acc.touches += p.touches; acc.box += p.box; acc.s += p.s; acc.sot += p.sot;
+      acc.pc += p.pc; acc.pa += p.pa; acc.dw += p.dw; acc.da += p.da;
+      acc.press += p.press; acc.tkl += p.tkl; acc.rec += p.rec;
+      return acc;
+    }, { touches: 0, box: 0, s: 0, sot: 0, pc: 0, pa: 0, dw: 0, da: 0, press: 0, tkl: 0, rec: 0 });
+    const shotPct = t.s ? Math.round((t.sot / t.s) * 100) : 0;
+    const passPct = t.pa ? Math.round((t.pc / t.pa) * 100) : 0;
+    const dribPct = t.da ? Math.round((t.dw / t.da) * 100) : 0;
+    return `\nPRO VIDEO TELEMETRY SUMMARY (${proMatches.length} verified matches):
+- Ball Involvement: ${t.touches} touches (${t.box} in opposition box)
+- Shooting: ${t.sot}/${t.s} on target (${shotPct}%)
+- Passing: ${t.pc}/${t.pa} completed (${passPct}%)
+- 1v1 Dribbles: ${t.dw}/${t.da} won (${dribPct}%)
+- Defensive Work Rate: ${t.press} high presses, ${t.tkl} tackles/interceptions, ${t.rec} full-pitch recovery runs`;
+  })() : '';
+
+  const personaMandatorySection =
+    persona === 'motivator'
+      ? `MANDATORY COACH SECTIONS:
+1. **🔥 Moment of the Month** (pick ONE specific match/moment from the logs that showed heart, grit, or joy)
+2. **📣 Dressing-Room Note for ${profile.name}** (2 short, energetic sentences spoken directly to the kid)`
+      : persona === 'tactician'
+        ? `MANDATORY COACH SECTIONS:
+1. **🧠 Tactical Standout** (cite exact numbers/patterns — e.g. shooting accuracy, pressing, half-turn, or passing decisions)
+2. **🎯 Next-Match Micro-Tweak + 5-Min Park Drill** (1 concrete, age-appropriate U7–U9 drill dad and kid can do in 5 minutes)`
+        : persona === 'wisdom'
+          ? `MANDATORY COACH SECTIONS:
+1. **🤨 The Quiet Detail** (one subtle sign of maturity most people miss)
+2. **👨‍👦 Sideline Note for Dad** (1 warm, practical reminder for the parent on the touchline)`
+          : `MANDATORY COACH SECTIONS:
+1. **⭐ Key Observation** (backed by a specific match and number)
+2. **🎯 One Focus for Next Month** (practical & encouraging)`;
   // ── 2. Language instruction ──────────────────────────────────────────────
   const langInstruction = language === 'zh'
     ? `Write entirely in Traditional Chinese (繁體中文). 
@@ -163,10 +200,11 @@ if they genuinely fit what you observed.
 If the data calls for a different register — use that instead.
 
 ═══ UNIVERSAL RULES ═══
-- Sandwich Method: Praise → Growth Area (framed positively) → Stronger Praise
-- NEVER use: "bad", "weak", "lazy", "disappointing" — always reframe
-- Reference at least one specific opponent or date from the logs
-- Markdown format. Bold key phrases. Under 250 words.
+- Sandwich Method: Praise → Growth Area (framed positively & concretely) → Stronger Praise
+- NEVER use generic filler like "keep up the good work" or "good job overall" — anchor EVERY point in a real opponent, date, comment, or Pro Telemetry stat!
+- NEVER use: "bad", "weak", "lazy", "disappointing" — always reframe constructively
+- ${personaMandatorySection}
+- Markdown format. Bold key phrases. 220–360 words.
 - Sign off as: ${coachName}
 - ${langInstruction}
 `;
@@ -176,13 +214,13 @@ If the data calls for a different register — use that instead.
 PLAYER: ${profile.name}
 MONTH: ${monthName}
 MATCHES THIS MONTH: ${matches.length}
+${proSummaryBlock}
 
 MATCH LOGS:
 ${matchesSummary}
 
-Now follow your 3-step process. 
-Start from what the data actually shows — not from a predetermined template.
-Make this report feel like it could only have been written about ${profile.name}'s specific ${monthName}.
+Now follow your 3-step process.
+Start from the hard evidence above — cite specific dates, opponents, and numbers so this report feels like you watched every single match from the touchline.
 `;
 
   // ── 6. Call Vercel API proxy ─────────────────────────────────────────────
@@ -221,10 +259,13 @@ export const calculateDataRichness = (matches: MatchData[]): 'low' | 'medium' | 
   if (matches.length === 0) return 'low';
 
   let totalLen = 0;
+  let hasPro = false;
   matches.forEach(m => {
     totalLen += (m.dadComment   || '').length;
     totalLen += (m.kidInterview || '').length;
+    if (m.proAnalysis) hasPro = true;
   });
+  if (hasPro) return 'high';
 
   const avg = totalLen / matches.length;
   if (avg > 100) return 'high';

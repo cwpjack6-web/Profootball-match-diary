@@ -102,9 +102,35 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     return team?.roster || [];
   }, [selectedMatch, profile]);
 
-  // ── Auto-select if only one today match ──────────────────────────────────
+  // ── Quick Log Draft Auto-Save (protects against accidental refresh) ──────
+  const quickDraftKey = `pfmd_quicklog_draft_${profile.id}`;
+
+  // ── Auto-select or restore draft when opened ──────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
+    try {
+      const savedRaw = localStorage.getItem(quickDraftKey);
+      if (savedRaw) {
+        const draft = JSON.parse(savedRaw);
+        if (draft?.selectedMatchId && matches.some(m => m.id === draft.selectedMatchId)) {
+          setSelectedMatchId(draft.selectedMatchId);
+          setScoreMyTeam(draft.scoreMyTeam ?? 0);
+          setScoreOpponent(draft.scoreOpponent ?? 0);
+          setNoteText(draft.noteText ?? '');
+          setArthurGoals(draft.arthurGoals ?? 0);
+          setArthurAssists(draft.arthurAssists ?? 0);
+          setTeammateGoals(draft.teammateGoals ?? {});
+          setOwnGoalsFor(draft.ownGoalsFor ?? 0);
+          setOwnGoalsAgainst(draft.ownGoalsAgainst ?? 0);
+          setParticipation(draft.participation ?? 'full');
+          setPeriodPositions(draft.periodPositions ?? []);
+          setLocalPeriodOffset(draft.localPeriodOffset ?? 0);
+          setStep('log');
+          return;
+        }
+      }
+    } catch { /* ignore corrupted draft */ }
+
     if (todayMatches.length === 1) {
       setSelectedMatchId(todayMatches[0].id);
       prefillFromMatch(todayMatches[0]);
@@ -119,6 +145,28 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     const defaultTeam = profile.teams.filter(t => !t.isArchived)[0] || profile.teams[0];
     setSelectedTeamId(defaultTeam?.id || '');
   }, [isOpen]);
+
+  // Persist draft on every change while logging
+  useEffect(() => {
+    if (!isOpen || step !== 'log' || !selectedMatchId) return;
+    try {
+      localStorage.setItem(quickDraftKey, JSON.stringify({
+        selectedMatchId,
+        scoreMyTeam,
+        scoreOpponent,
+        noteText,
+        arthurGoals,
+        arthurAssists,
+        teammateGoals,
+        ownGoalsFor,
+        ownGoalsAgainst,
+        participation,
+        periodPositions,
+        localPeriodOffset,
+        savedAt: Date.now(),
+      }));
+    } catch { /* ignore storage quota */ }
+  }, [isOpen, step, selectedMatchId, scoreMyTeam, scoreOpponent, noteText, arthurGoals, arthurAssists, teammateGoals, ownGoalsFor, ownGoalsAgainst, participation, periodPositions, localPeriodOffset]);
 
   const prefillFromMatch = (m: MatchData) => {
     setScoreMyTeam(m.scoreMyTeam || 0);
@@ -140,6 +188,7 @@ const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
   // ── Reset on close ────────────────────────────────────────────────────────
   const handleClose = () => {
+    localStorage.removeItem(quickDraftKey);
     setStep('select');
     setSelectedMatchId(null);
     setNoteText('');

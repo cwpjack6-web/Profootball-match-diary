@@ -1189,7 +1189,7 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
                                     className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-sm"
                                   >
                                     <i className="fas fa-bolt text-[10px]" />
-                                    {language === 'zh' ? '套用 Antigravity Pro 影片數據' : 'Attach Antigravity Pro Telemetry'}
+                                    {language === 'zh' ? '套用 AI Pro 影片數據' : 'Attach AI Pro Video Telemetry'}
                                   </button>
                                 </div>
                               ) : null}

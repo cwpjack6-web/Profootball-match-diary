@@ -115,6 +115,18 @@ const buildPrompt = (data: ReturnType<typeof buildStoryData>, profile: UserProfi
 
   const peakM = data.peakMatch;
 
+  // Aggregate Pro Telemetry if available
+  const proMatches = data.sorted.filter(m => Boolean(m.proAnalysis));
+  const proBlock = proMatches.length > 0 ? (() => {
+    const t = proMatches.reduce((acc, m) => {
+      const p = m.proAnalysis!;
+      acc.touches += p.touches; acc.s += p.s; acc.sot += p.sot;
+      acc.dw += p.dw; acc.da += p.da; acc.press += p.press; acc.rec += p.rec;
+      return acc;
+    }, { touches: 0, s: 0, sot: 0, dw: 0, da: 0, press: 0, rec: 0 });
+    return `\nPRO VIDEO TELEMETRY (${proMatches.length} verified matches): ${t.touches} touches, ${t.sot}/${t.s} shots on target (${t.s ? Math.round((t.sot/t.s)*100) : 0}%), ${t.dw}/${t.da} 1v1 dribbles won (${t.da ? Math.round((t.dw/t.da)*100) : 0}%), ${t.press} high presses, ${t.rec} full-pitch recovery runs`;
+  })() : '';
+
   const dataBlock = `
 PLAYER: ${profile.name}
 PERIOD: ${periodLabel} (${data.firstDate} → ${data.lastDate})
@@ -125,7 +137,7 @@ AVG RATING: ${data.avgRating || 'N/A'}
 BEST WIN STREAK: ${data.bestStreak} matches
 RATING PROGRESSION: Early avg ${data.avgEarly || 'N/A'} → Recent avg ${data.avgRecent || 'N/A'} (change: ${data.ratingDiff ? (parseFloat(data.ratingDiff) > 0 ? '+' : '') + data.ratingDiff : 'N/A'})
 PEAK MATCH: ${peakM.date} vs ${peakM.opponent} — ${peakM.scoreMyTeam}–${peakM.scoreOpponent}, ${peakM.arthurGoals}G ${peakM.arthurAssists}A, Rating ${peakM.rating}${peakM.isMotm ? ', MOTM' : ''}
-${data.bestWeather ? `FAVOURITE CONDITIONS: ${data.bestWeather.key} (${data.bestWeather.winRate}% win rate over ${data.bestWeather.count} matches)` : ''}
+${data.bestWeather ? `FAVOURITE CONDITIONS: ${data.bestWeather.key} (${data.bestWeather.winRate}% win rate over ${data.bestWeather.count} matches)` : ''}${proBlock}
 ${richComments ? `\nPARENT OBSERVATIONS:\n${richComments}` : ''}
 ${richInterviews ? `\nPLAYER'S OWN WORDS:\n${richInterviews}` : ''}
 `;
@@ -150,18 +162,17 @@ Read the data carefully. Find the narrative arc — the journey from the first m
 - The emotional texture of this period — was it triumphant? resilient? quietly consistent?
 
 WRITING STYLE:
-- Warm, personal, slightly literary — like a family memoir, not a sports report
-- Mix storytelling prose with occasional data highlights (in bold)
-- 3–5 paragraphs. No headers needed. Flow naturally.
+- Warm, vivid, cinematic — like a short youth-football documentary memoir written by a proud parent
+- Structure into **3 short, evocative chapters with bold headings** (e.g. **第一章：...**, **第二章：...**, **第三章：下一站...** in Chinese, or **Chapter 1: ...** in English)
+- Weave in real dates, opponents, weather trivia, parent quotes, and Pro Telemetry highlights (in bold) so every chapter feels alive and deeply personal
 - End with a single sentence that looks forward — hopeful, not sentimental
 - ${langInstruction}
 
 IMPORTANT:
-- Reference at least one specific match date and opponent
+- Reference at least two specific matches/opponents from the logs
 - If parent comments or player interviews exist, weave them in naturally — these are gold
-- If data is thin (just scores), focus on the arc of results and what they suggest about character
 - Never use hollow praise. Make every compliment specific and earned.
-- Under 300 words total.
+- 250–380 words total.
 `;
 
   return { systemInstruction, prompt: dataBlock };

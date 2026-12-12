@@ -29,6 +29,10 @@ import {
   deleteJournalFromCloud,
 } from './services/supabase';
 import ProImportModal from './components/ProImportModal';
+import TeamAgeFilter from './components/TeamAgeFilter';
+import { filterMatchesByAgeAndTeams } from './utils/ageGroup';
+
+const SESSION_KEY = 'pfmd_session_state_v1';
 import MatchForm from './components/MatchForm';
 import ProfileSetup from './components/ProfileSetup';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
@@ -78,8 +82,9 @@ const App: React.FC = () => {
   const [showQuickLog, setShowQuickLog] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
-  // Filter & Search State
-  const [quickTeamFilter, setQuickTeamFilter] = useState<string>('all');
+  // Filter & Search State (2-layer Age Group + Multi-Select Teams)
+  const [selectedAge, setSelectedAge] = useState<string>('all');
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -105,7 +110,31 @@ const App: React.FC = () => {
   useEffect(() => {
     const profiles = getAllProfiles();
     setAllProfiles(profiles);
-    setCurrentView('cover');
+
+    // Restore last active session so page refresh NEVER kicks the user back to CoverPage
+    let restored = false;
+    try {
+      const rawSession = localStorage.getItem(SESSION_KEY);
+      if (rawSession) {
+        const sess = JSON.parse(rawSession);
+        if (sess?.activeProfileId) {
+          const found = profiles.find(p => p.id === sess.activeProfileId);
+          if (found) {
+            setActiveProfile(found);
+            setCurrentView('dashboard');
+            if (sess.activeTab) setActiveTab(sess.activeTab);
+            if (sess.selectedAge) setSelectedAge(sess.selectedAge);
+            if (Array.isArray(sess.selectedTeamIds)) setSelectedTeamIds(sess.selectedTeamIds);
+            if (sess.showQuickLog) setShowQuickLog(true);
+            restored = true;
+          }
+        }
+      }
+    } catch { /* ignore corrupted session */ }
+
+    if (!restored) {
+      setCurrentView('cover');
+    }
     setLoading(false);
     
     const lastVersion = localStorage.getItem('arthur_app_version');
@@ -134,6 +163,22 @@ const App: React.FC = () => {
     window.addEventListener('pfmd-cloud-synced', handleCloudSynced);
     return () => window.removeEventListener('pfmd-cloud-synced', handleCloudSynced);
   }, []);
+
+  // Persist current session state whenever view/profile/tab/filters change
+  useEffect(() => {
+    if (loading) return;
+    try {
+      if (currentView === 'dashboard' && activeProfile) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          activeProfileId: activeProfile.id,
+          activeTab,
+          selectedAge,
+          selectedTeamIds,
+          showQuickLog,
+        }));
+      }
+    } catch { /* ignore quota */ }
+  }, [loading, currentView, activeProfile, activeTab, selectedAge, selectedTeamIds, showQuickLog]);
   
   const handleCloseWhatsNew = () => {
       localStorage.setItem('arthur_app_version', APP_VERSION);
@@ -167,9 +212,7 @@ const App: React.FC = () => {
         setSelectedMatchIds(new Set());
         setDeleteConfirmId(null);
         setExpandedMatchIds(new Set());
-        setQuickTeamFilter('all'); 
         setSearchQuery('');
-        setShowArchived(false);
         checkBackupStatus();
     }
   }, [activeProfile]);
@@ -195,18 +238,9 @@ const App: React.FC = () => {
   };
 
   const filteredMatches = useMemo(() => {
-    let result = matches;
-
-    if (!showArchived && activeProfile) {
-        result = result.filter(m => {
-            const team = getTeamById(activeProfile.teams, m.teamId);
-            return !team.isArchived;
-        });
-    }
-
-    if (quickTeamFilter !== 'all') {
-        result = result.filter(m => m.teamId === quickTeamFilter);
-    }
+    let result = activeProfile
+      ? filterMatchesByAgeAndTeams(matches, activeProfile.teams, selectedAge, selectedTeamIds, showArchived)
+      : matches;
 
     if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -217,16 +251,13 @@ const App: React.FC = () => {
     }
 
     return result;
-  }, [matches, quickTeamFilter, searchQuery, showArchived, activeProfile]);
+  }, [matches, selectedAge, selectedTeamIds, searchQuery, showArchived, activeProfile]);
 
   const formGuide = useMemo(() => {
       if (!activeProfile || matches.length === 0) return null;
       
-      let relevantMatches = matches.filter(m => m.status !== 'scheduled');
-      
-      if (quickTeamFilter !== 'all') {
-          relevantMatches = relevantMatches.filter(m => m.teamId === quickTeamFilter);
-      }
+      let relevantMatches = filterMatchesByAgeAndTeams(matches, activeProfile.teams, selectedAge, selectedTeamIds, showArchived)
+        .filter(m => m.status !== 'scheduled');
       
       relevantMatches.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       const last5 = relevantMatches.slice(0, 5).reverse();
@@ -237,19 +268,25 @@ const App: React.FC = () => {
           if (m.scoreMyTeam < m.scoreOpponent) return 'L';
           return 'D';
       });
-  }, [matches, quickTeamFilter, activeProfile]);
+  }, [matches, selectedAge, selectedTeamIds, showArchived, activeProfile]);
 
   // --- Handlers ---
 
   const handleSelectProfile = (profile: UserProfile) => {
     setActiveProfile(profile);
+    setSelectedAge('all');
+    setSelectedTeamIds([]);
     transitionView('dashboard');
     setActiveTab('matches');
   };
 
   const handleAddNewProfile = () => { setActiveProfile(null); transitionView('setup'); };
   const handleEditProfile = () => { transitionView('setup'); };
-  const handleSwitchUser = () => { setActiveProfile(null); transitionView('cover'); };
+  const handleSwitchUser = () => {
+    localStorage.removeItem(SESSION_KEY);
+    setActiveProfile(null);
+    transitionView('cover');
+  };
 
   const handleSaveProfile = (newProfile: UserProfile) => {
     saveUserProfile(newProfile);
@@ -575,8 +612,8 @@ const App: React.FC = () => {
     return newId;
   };
 
-  const activeTeam = quickTeamFilter !== 'all' 
-      ? getTeamById(activeProfile?.teams || [], quickTeamFilter)
+  const activeTeam = selectedTeamIds.length === 1
+      ? getTeamById(activeProfile?.teams || [], selectedTeamIds[0])
       : activeProfile?.teams?.[0];
 
   const mainTheme = activeTeam ? getTeamColorStyles(activeTeam.themeColor) : getTeamColorStyles('blue');
@@ -584,12 +621,14 @@ const App: React.FC = () => {
   // ── 賽季分享 title ─────────────────────────────────────────────────────────
   const seasonShareTitle = useMemo(() => {
     if (!activeProfile) return '';
-    const teamName = quickTeamFilter !== 'all'
-      ? getTeamById(activeProfile.teams, quickTeamFilter)?.name ?? ''
-      : activeProfile.teams[0]?.name ?? '';
+    const scopeLabel = selectedTeamIds.length === 1
+      ? (getTeamById(activeProfile.teams, selectedTeamIds[0])?.name ?? '')
+      : selectedAge !== 'all'
+        ? `${activeProfile.name} ${selectedAge}`
+        : (activeProfile.teams[0]?.name ?? '');
     const year = new Date().getFullYear();
-    return teamName ? `${teamName} · ${year}` : `${year}`;
-  }, [activeProfile, quickTeamFilter]);
+    return scopeLabel ? `${scopeLabel} · ${year}` : `${year}`;
+  }, [activeProfile, selectedAge, selectedTeamIds]);
 
   if (loading) return null;
   if (currentView === 'setup') return <ProfileSetup initialProfile={activeProfile} onSave={handleSaveProfile} onCancel={() => setCurrentView('cover')} />;
@@ -645,25 +684,30 @@ const App: React.FC = () => {
             <div className="animate-fade-in relative">
                 {activeProfile.teams.length > 0 && matches.length > 0 && (
                   <div className="sticky top-0 z-20 bg-slate-100/95 backdrop-blur-sm border-b border-slate-200/50 shadow-sm">
-                      <div className="px-4 py-3 flex gap-2 overflow-x-auto no-scrollbar items-center">
-                          <button onClick={() => setQuickTeamFilter('all')} className={`flex-none px-4 py-1.5 rounded-full text-xs font-bold border transition-all ${quickTeamFilter === 'all' ? 'bg-slate-800 text-white border-slate-800 shadow-md' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{t.allTeams}</button>
-                          {activeProfile.teams.filter(t => showArchived || !t.isArchived).map(team => {
-                             const styles = getTeamColorStyles(team.themeColor);
-                             return <button key={team.id} onClick={() => setQuickTeamFilter(team.id)} className={`flex-none px-4 py-1.5 rounded-full text-xs font-bold border transition-all ${quickTeamFilter === team.id ? `${styles.bg} ${styles.activeText} border-transparent shadow-md` : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{team.name}</button>;
-                          })}
-                          <div className="w-px h-6 bg-slate-300 mx-1"></div>
-                          <button onClick={() => setShowArchived(!showArchived)} className={`flex-none w-8 h-8 rounded-full flex items-center justify-center border transition-all ${showArchived ? 'bg-orange-100 text-orange-600 border-orange-200' : 'bg-white text-slate-400 border-slate-200'}`} title="Toggle Archives"><i className="fas fa-archive text-xs"></i></button>
-                          
-                          {/* ── 賽季分享按鈕 ── */}
-                          {filteredMatches.filter(m => m.status !== 'scheduled').length > 0 && (
-                            <button
-                              onClick={() => setShowSeasonShare(true)}
-                              className="flex-none w-8 h-8 rounded-full flex items-center justify-center border bg-white text-slate-400 border-slate-200 hover:text-yellow-500 hover:border-yellow-300 transition-all"
-                              title={t.shareSeason}
-                            >
-                              <i className="fas fa-trophy text-xs"></i>
-                            </button>
-                          )}
+                      <div className="px-4 py-3">
+                          <TeamAgeFilter
+                            teams={activeProfile.teams}
+                            selectedAge={selectedAge}
+                            selectedTeamIds={selectedTeamIds}
+                            showArchived={showArchived}
+                            onSelectAge={(age) => { setSelectedAge(age); setSelectedTeamIds([]); }}
+                            onToggleTeam={(tid) => setSelectedTeamIds(prev => prev.includes(tid) ? prev.filter(id => id !== tid) : [...prev, tid])}
+                            onClearTeamsInAge={() => setSelectedTeamIds([])}
+                            rightSlot={
+                              <>
+                                <button onClick={() => setShowArchived(!showArchived)} className={`flex-none w-8 h-8 rounded-full flex items-center justify-center border transition-all ${showArchived ? 'bg-orange-100 text-orange-600 border-orange-200' : 'bg-white text-slate-400 border-slate-200'}`} title="Toggle Archives"><i className="fas fa-archive text-xs"></i></button>
+                                {filteredMatches.filter(m => m.status !== 'scheduled').length > 0 && (
+                                  <button
+                                    onClick={() => setShowSeasonShare(true)}
+                                    className="flex-none w-8 h-8 rounded-full flex items-center justify-center border bg-white text-slate-400 border-slate-200 hover:text-yellow-500 hover:border-yellow-300 transition-all"
+                                    title={t.shareSeason}
+                                  >
+                                    <i className="fas fa-trophy text-xs"></i>
+                                  </button>
+                                )}
+                              </>
+                            }
+                          />
                       </div>
                       
                       {formGuide && (
@@ -684,7 +728,7 @@ const App: React.FC = () => {
                       )}
                   </div>
                 )}
-                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={openEditForm} onTrashClick={handleTrashClick} onConfirmDelete={handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || quickTeamFilter !== "all")} journals={journals} onImportProForMatch={(matchId) => { setProImportTargetMatchId(matchId); setShowProImport(true); }} onToggleProDrill={handleToggleProDrill} />
+                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={openEditForm} onTrashClick={handleTrashClick} onConfirmDelete={handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || selectedAge !== 'all')} journals={journals} onImportProForMatch={(matchId) => { setProImportTargetMatchId(matchId); setShowProImport(true); }} onToggleProDrill={handleToggleProDrill} />
             </div>
             )}
             
@@ -773,7 +817,7 @@ const App: React.FC = () => {
                           
                           <button onClick={() => { setIsSettingsOpen(false); setProImportTargetMatchId(null); setShowProImport(true); }} className="w-full py-3 bg-slate-900 text-amber-300 font-bold mb-3 hover:bg-slate-800 transition-colors rounded-xl flex items-center justify-center gap-2 shadow-sm">
                               <i className="fas fa-bolt text-xs" />
-                              {language === 'zh' ? '匯入 Antigravity Pro 數據' : 'Import Antigravity Pro Data'}
+                              {language === 'zh' ? '匯入 AI Pro 影片數據' : 'Import AI Pro Video Data'}
                           </button>
                           <button onClick={() => { setIsSettingsOpen(false); handleEditProfile(); }} className="w-full py-3 text-blue-600 font-bold mb-3 hover:bg-blue-50 transition-colors rounded-xl">{t.editProfile || 'Edit Profile'}</button>
                           <button onClick={() => { setIsSettingsOpen(false); handleSwitchUser(); }} className="w-full py-3 text-slate-600 font-bold mb-3 hover:bg-slate-50 transition-colors rounded-xl">{t.switchUser}</button>

@@ -11,6 +11,41 @@ interface ProImportModalProps {
   onApply: (assignments: { matchId: string; analysis: ParsedProFixture['analysis'] }[]) => void;
 }
 
+const UNIVERSAL_AI_PROMPT = `Analyze my child's football match video/notes and output ONLY a valid JSON object matching this exact schema (no extra commentary outside JSON):
+{
+  "date": "YYYY-MM-DD",
+  "opponent": "Opponent Name",
+  "quarters": "Q1-Q4 (4Q)",
+  "qCount": 4,
+  "seq": 30,
+  "touches": 55,
+  "box": 8,
+  "g": 2,
+  "s": 4,
+  "sot": 3,
+  "a": 1,
+  "kp": 2,
+  "pc": 10,
+  "pa": 14,
+  "dw": 7,
+  "da": 11,
+  "carry": 8,
+  "press": 14,
+  "tkl": 8,
+  "rec": 6,
+  "noteEn": "2-sentence objective scout summary in English.",
+  "noteZh": "兩句客觀廣東話/繁體中文實戰球探總結。",
+  "qData": [
+    { "q": "Q1", "seq": 8, "touches": 15, "box": 2, "g": 1, "s": 1, "sot": 1, "a": 0, "kp": 1, "pc": 3, "pa": 4, "dw": 2, "da": 3, "carry": 2, "press": 4, "tkl": 2, "rec": 2 }
+  ],
+  "ga": [
+    { "q": "Q1", "time": "03:12", "type": "GOAL", "en": "Low finish into far corner", "zh": "禁區右路地波射入遠柱" }
+  ],
+  "improvements": [
+    { "id": "drill_1", "area": "First Touch", "drill": "5-min half-turn wall pass drill before checking shoulder" }
+  ]
+}`;
+
 const ProImportModal: React.FC<ProImportModalProps> = ({
   isOpen,
   onClose,
@@ -20,6 +55,8 @@ const ProImportModal: React.FC<ProImportModalProps> = ({
 }) => {
   const { language } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [modalTab, setModalTab] = useState<'import' | 'guide'>('import');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [parsedList, setParsedList] = useState<ParsedProFixture[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
@@ -96,12 +133,12 @@ const ProImportModal: React.FC<ProImportModalProps> = ({
           <div>
             <h2 className="font-black text-base flex items-center gap-2 text-amber-300">
               <i className="fas fa-bolt" />
-              {language === 'zh' ? '匯入 Antigravity Pro 比賽數據' : 'Import Antigravity Pro Telemetry'}
+              {language === 'zh' ? '匯入 AI Pro 影片數據' : 'Import AI Pro Video Telemetry'}
             </h2>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {language === 'zh'
-                ? '支援球探檔案 (.html 批量匯入 10 場)、單場 (.json) 或球探報告 (.md)'
-                : 'Supports Scout Portfolio (.html batch), single-match (.json), or report (.md)'}
+                ? '支援任何 AI（Gemini / ChatGPT / Claude / Antigravity）輸出之 .html / .json / .md'
+                : 'Works with any AI (Gemini / ChatGPT / Claude / Antigravity) .html / .json / .md'}
             </p>
           </div>
           <button
@@ -112,9 +149,65 @@ const ProImportModal: React.FC<ProImportModalProps> = ({
           </button>
         </div>
 
+        {/* Mode Switcher: Import vs How-To Guide for all parents */}
+        <div className="px-4 pt-3 pb-1 bg-white border-b border-slate-100 flex gap-2 flex-none">
+          <button
+            type="button"
+            onClick={() => setModalTab('import')}
+            className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-colors ${
+              modalTab === 'import' ? 'bg-slate-900 text-amber-300' : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            <i className="fas fa-file-import mr-1.5" />
+            {language === 'zh' ? '上載 / 貼上數據' : 'Upload / Paste'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('guide')}
+            className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-colors ${
+              modalTab === 'guide' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            <i className="fas fa-magic mr-1.5" />
+            {language === 'zh' ? '點樣用 AI 產生數據？' : 'How to Generate Data?'}
+          </button>
+        </div>
+
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {parsedList.length === 0 ? (
+          {modalTab === 'guide' ? (
+            <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-blue-900">
+                <div className="font-black mb-1">
+                  {language === 'zh' ? '🌟 任何家長都可以免費使用 AI Pro 數據！' : '🌟 Any parent can generate Pro Telemetry with any AI!'}
+                </div>
+                <ol className="list-decimal pl-4 space-y-1">
+                  <li>{language === 'zh' ? '撳下面「一鍵複製標準 Prompt」' : 'Tap "Copy Standard AI Prompt" below'}</li>
+                  <li>{language === 'zh' ? '打開 Gemini / ChatGPT / Claude 或 Antigravity，上載小朋友嘅比賽影片（或貼上你的場邊觀察筆記）並貼上 Prompt' : 'Open Gemini / ChatGPT / Claude or Antigravity, upload your match clips (or sideline notes) with the prompt'}</li>
+                  <li>{language === 'zh' ? '將 AI 輸出嘅 JSON 複製，返嚟「上載 / 貼上數據」分頁貼上即自動生成 6 維雷達圖及 Q1–Q4 體能分析！' : 'Copy the JSON output from AI, switch back to Upload / Paste, and apply it to any match!'}</li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(UNIVERSAL_AI_PROMPT);
+                    setCopiedPrompt(true);
+                    setTimeout(() => setCopiedPrompt(false), 2500);
+                  } catch { /* ignore */ }
+                }}
+                className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md flex items-center justify-center gap-2"
+              >
+                <i className={`fas ${copiedPrompt ? 'fa-check' : 'fa-copy'}`} />
+                {copiedPrompt
+                  ? (language === 'zh' ? '已複製標準 AI Prompt！' : 'Copied Standard AI Prompt!')
+                  : (language === 'zh' ? '一鍵複製標準 AI 分析 Prompt' : 'Copy Standard AI Analysis Prompt')}
+              </button>
+              <pre className="bg-slate-900 text-slate-200 text-[10px] p-3 rounded-xl overflow-x-auto max-h-48 font-mono">
+                {UNIVERSAL_AI_PROMPT}
+              </pre>
+            </div>
+          ) : parsedList.length === 0 ? (
             <>
               <button
                 type="button"

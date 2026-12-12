@@ -9,6 +9,7 @@ export type TeamPattern = 'solid' | 'vertical' | 'horizontal';
 export interface Team {
   id: string;
   name: string;
+  ageGroup?: string;
   jerseyNumber: string;
   themeColor: string;
   secondaryColor?: string;
