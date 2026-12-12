@@ -6,6 +6,13 @@ import { useLanguage } from '../context/LanguageContext';
 import TeamAgeFilter from './TeamAgeFilter';
 import { ProSeasonOverview } from './ProTelemetryPanel';
 import ShareCard from './ShareCard';
+import {
+  calculateBadges,
+  BadgeState,
+  TIER_META,
+  TIER_ORDER,
+  getMasteryRank,
+} from '../utils/badges';
 
 type StatsTab = 'growth' | 'pro' | 'squad' | 'fun';
 
@@ -30,6 +37,8 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
   const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'league' | 'tournament' | 'friendly'>('all');
   const [activeTab, setActiveTab] = useState<StatsTab>('growth');
   const [trendRange, setTrendRange] = useState<'15' | '30' | 'all'>('15');
+  const [badgeScope, setBadgeScope] = useState<'career' | 'filtered'>('career');
+  const [selectedBadge, setSelectedBadge] = useState<BadgeState | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
 
@@ -229,6 +238,12 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
 
   const homeMatches = useMemo(() => filteredMatches.filter((m) => m.isHome), [filteredMatches]);
   const awayMatches = useMemo(() => filteredMatches.filter((m) => !m.isHome), [filteredMatches]);
+
+  // ── 13 Six-Tier Achievement Badges (Career Total vs Current Filter) ────────
+  const badgeSummary = useMemo(
+    () => calculateBadges(badgeScope === 'career' ? completedMatches : filteredMatches),
+    [badgeScope, completedMatches, filteredMatches]
+  );
 
   const deltaPill = (earlyVal: number, recentVal: number, suffix = '') => {
     const diff = recentVal - earlyVal;
@@ -539,98 +554,129 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
                   </div>
                 )}
 
-                {/* 12-Badge Unlockable Trophy Wall (著燈 / 熄燈) */}
-                {(() => {
-                  // Compute longest consecutive scoring streak
-                  let curStreak = 0, bestStreak = 0;
-                  filteredMatches.forEach((m) => {
-                    if ((m.arthurGoals || 0) > 0) {
-                      curStreak++;
-                      if (curStreak > bestStreak) bestStreak = curStreak;
-                    } else {
-                      curStreak = 0;
-                    }
-                  });
-                  const maxGoalsOneMatch = Math.max(0, ...filteredMatches.map((m) => m.arthurGoals || 0));
-                  const maxAssistsOneMatch = Math.max(0, ...filteredMatches.map((m) => m.arthurAssists || 0));
-                  const maxRatingOneMatch = Math.max(0, ...filteredMatches.map((m) => m.rating || 0));
-                  const rainWins = filteredMatches.filter((m) => m.weather === 'rain' && getRes(m) === 'W').length;
-                  const bigWins = filteredMatches.filter((m) => (m.scoreMyTeam || 0) >= 7).length;
-
-                  const achievements = [
-                    { id: 'first_goal', icon: '⚽', zh: '首球開齋', en: 'First Goal', cur: stats.totalGoals, target: 1, unlocked: stats.totalGoals >= 1 },
-                    { id: 'hat_trick', icon: '🎩', zh: '帽子戲法', en: 'Hat-Trick', cur: stats.hatTricks, target: 1, unlocked: stats.hatTricks >= 1, sub: stats.hatTricks > 1 ? `×${stats.hatTricks}` : undefined },
-                    { id: 'five_goals', icon: '👑', zh: '五子登科', en: '5-Goal Haul', cur: maxGoalsOneMatch, target: 5, unlocked: maxGoalsOneMatch >= 5 },
-                    { id: 'playmaker', icon: '🎯', zh: '助攻大師', en: '2+ Assists', cur: maxAssistsOneMatch, target: 2, unlocked: maxAssistsOneMatch >= 2 },
-                    { id: 'streak3', icon: '🔥', zh: '連續3場入波', en: '3-Game Streak', cur: bestStreak, target: 3, unlocked: bestStreak >= 3 },
-                    { id: 'motm3', icon: '🏆', zh: '最佳球員×3', en: 'MOTM ×3', cur: stats.motmCount, target: 3, unlocked: stats.motmCount >= 3 },
-                    { id: 'rain_king', icon: '🌧️', zh: '雨戰戰士', en: 'Rain Warrior', cur: rainWins, target: 3, unlocked: rainWins >= 3 },
-                    { id: 'rating95', icon: '⭐', zh: '9.5+ 滿分戰', en: '9.5+ Rating', cur: maxRatingOneMatch, target: 9.5, unlocked: maxRatingOneMatch >= 9.5 },
-                    { id: 'goals20', icon: '🚀', zh: '20球里程碑', en: '20 Goals', cur: stats.totalGoals, target: 20, unlocked: stats.totalGoals >= 20 },
-                    { id: 'goals50', icon: '💎', zh: '50球殿堂', en: '50 Goals', cur: stats.totalGoals, target: 50, unlocked: stats.totalGoals >= 50 },
-                    { id: 'iron25', icon: '👟', zh: '25場鐵人', en: '25 Matches', cur: stats.n, target: 25, unlocked: stats.n >= 25 },
-                    { id: 'goalfest', icon: '🏟️', zh: '球隊狂入7球', en: '7+ Team Goals', cur: bigWins, target: 1, unlocked: bigWins >= 1, sub: bigWins > 1 ? `×${bigWins}` : undefined },
-                  ];
-                  const unlockedCount = achievements.filter((a) => a.unlocked).length;
-
-                  return (
-                    <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-xs font-black text-slate-800">
-                          {language === 'zh' ? '🏅 成長成就徽章牆' : '🏅 Achievement Trophy Wall'}
-                        </h3>
-                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">
-                          {language === 'zh' ? `已著燈 ${unlockedCount} / ${achievements.length}` : `${unlockedCount} / ${achievements.length} Lit`}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {achievements.map((a) => {
-                          const pct = Math.min(100, Math.round((a.cur / a.target) * 100));
-                          return (
-                            <div
-                              key={a.id}
-                              className={`relative rounded-xl p-2.5 border text-center transition-all ${
-                                a.unlocked
-                                  ? 'bg-gradient-to-b from-amber-50 to-white border-amber-300 shadow-sm'
-                                  : 'bg-slate-50 border-slate-200 opacity-65'
-                              }`}
-                            >
-                              {a.unlocked ? (
-                                <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 text-white text-[8px] flex items-center justify-center font-black">
-                                  ✓
-                                </span>
-                              ) : (
-                                <span className="absolute top-1.5 right-1.5 text-[9px] text-slate-400">
-                                  <i className="fas fa-lock" />
-                                </span>
-                              )}
-                              <div className={`text-xl leading-none mt-0.5 ${a.unlocked ? '' : 'grayscale opacity-45'}`}>
-                                {a.icon}
-                              </div>
-                              <div className={`text-[11px] font-black mt-1.5 leading-tight ${a.unlocked ? 'text-slate-800' : 'text-slate-400'}`}>
-                                {language === 'zh' ? a.zh : a.en}
-                              </div>
-                              {a.unlocked ? (
-                                <div className="text-[9px] font-bold text-amber-600 mt-0.5">
-                                  {a.sub || (language === 'zh' ? '已達成' : 'Unlocked')}
-                                </div>
-                              ) : (
-                                <div className="mt-1.5 space-y-0.5">
-                                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                                    <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
-                                  </div>
-                                  <div className="text-[9px] font-bold text-slate-400">
-                                    {a.cur}/{a.target}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
+                {/* 13 Six-Tier Progression Trophy Wall (Career vs Filtered + Tap for 6-Tier Ladder) */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+                  {/* Top Header + Career/Filter Scope Toggle */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                        <span>🏅 {language === 'zh' ? '成長成就晉級牆' : 'Tiered Achievement Wall'}</span>
+                      </h3>
+                      <p className="text-[10px] text-slate-400 font-bold mt-0.5">
+                        {language === 'zh' ? '點擊任何徽章查看 6 級晉級階梯' : 'Tap any badge to view its 6-tier ladder'}
+                      </p>
                     </div>
-                  );
-                })()}
+                    <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setBadgeScope('career')}
+                        className={`px-2 py-1 rounded text-[10px] font-extrabold transition-colors ${
+                          badgeScope === 'career' ? 'bg-slate-900 text-amber-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {language === 'zh' ? '生涯總計' : 'Career'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBadgeScope('filtered')}
+                        className={`px-2 py-1 rounded text-[10px] font-extrabold transition-colors ${
+                          badgeScope === 'filtered' ? 'bg-slate-900 text-amber-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {language === 'zh' ? '當前篩選' : 'Filtered'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Overall Mastery Level Progress Bar */}
+                  <div className="bg-slate-900 text-white rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-amber-300">
+                        {getMasteryRank(badgeSummary.totalLevel, badgeSummary.maxLevel, language)}
+                      </span>
+                      <span className="text-xs font-black text-white">
+                        Lv. {badgeSummary.totalLevel} <span className="text-slate-400 font-bold">/ {badgeSummary.maxLevel}</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.max(4, Math.round((badgeSummary.totalLevel / Math.max(1, badgeSummary.maxLevel)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Grouped by Category (Attack / Team / Fun & Pro) */}
+                  {([
+                    { cat: 'attack', zh: '⚔️ 進攻核心', en: '⚔️ Attacking Core' },
+                    { cat: 'team', zh: '🛡️ 團隊與堅韌', en: '🛡️ Team & Resilience' },
+                    { cat: 'fun', zh: '🌦️ 趣味與實戰', en: '🌦️ Fun & Pressing' },
+                  ] as const).map((group) => {
+                    const groupBadges = badgeSummary.badges.filter((b) => b.category === group.cat);
+                    return (
+                      <div key={group.cat} className="space-y-2">
+                        <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                          {language === 'zh' ? group.zh : group.en}
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {groupBadges.map((b) => {
+                            const tMeta = TIER_META[b.currentTier];
+                            const nextMeta = b.nextTier ? TIER_META[b.nextTier] : null;
+                            const isLocked = b.currentTier === 'locked';
+                            return (
+                              <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => setSelectedBadge(b)}
+                                className={`text-left rounded-xl p-2.5 border transition-all hover:scale-[1.01] active:scale-[0.99] ${b.color} ${
+                                  isLocked ? 'opacity-70' : 'shadow-sm'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-1">
+                                  <span className={`text-lg leading-none ${isLocked ? 'grayscale opacity-50' : ''}`}>
+                                    {b.emoji}
+                                  </span>
+                                  <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${tMeta.pillCls}`}>
+                                    {tMeta.emoji} {language === 'zh' ? tMeta.zh : tMeta.en}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-black mt-1.5 truncate text-slate-800">
+                                  {language === 'zh' ? b.labelZh : b.labelEn}
+                                </div>
+                                {/* Stars (1-6) */}
+                                <div className="text-[9px] tracking-tighter mt-0.5 text-amber-500">
+                                  {'★'.repeat(b.levelIndex)}
+                                  <span className="text-slate-300">{'★'.repeat(6 - b.levelIndex)}</span>
+                                </div>
+                                {/* Progress bar to next tier */}
+                                <div className="mt-1.5 space-y-1">
+                                  <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${b.barColor}`}
+                                      style={{ width: `${Math.max(isLocked && b.currentValue === 0 ? 0 : 8, b.progressPercent)}%` }}
+                                    />
+                                  </div>
+                                  <div className="text-[9px] font-bold text-slate-500 flex justify-between">
+                                    <span>{b.currentValue} / {b.nextThreshold}</span>
+                                    {nextMeta ? (
+                                      <span className="truncate ml-1">
+                                        {language === 'zh' ? `差${b.remaining}升${nextMeta.zh}` : `${b.remaining} to ${nextMeta.en}`}
+                                      </span>
+                                    ) : (
+                                      <span className="text-rose-600 font-black">MAX!</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </>
             )}
 
@@ -963,6 +1009,86 @@ const AnalyticsDashboard: React.FC<ExtendedAnalyticsProps> = ({
                     </span>
                   </button>
                 ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Badge 6-Tier Ladder Detail Modal */}
+      {selectedBadge && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in"
+          onClick={() => setSelectedBadge(null)}
+        >
+          <div
+            className="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-slate-900 p-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="text-2xl">{selectedBadge.emoji}</span>
+                <div>
+                  <div className="text-sm font-black">
+                    {language === 'zh' ? selectedBadge.labelZh : selectedBadge.labelEn}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {language === 'zh' ? selectedBadge.descZh : selectedBadge.descEn}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedBadge(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
+              >
+                <i className="fas fa-times text-xs" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <span className="text-xs font-bold text-slate-500">
+                  {badgeScope === 'career'
+                    ? (language === 'zh' ? '生涯累計進度' : 'Career Progress')
+                    : (language === 'zh' ? '當前篩選進度' : 'Filtered Progress')}
+                </span>
+                <span className="text-base font-black text-slate-900">
+                  {selectedBadge.currentValue} {language === 'zh' ? selectedBadge.unitZh : selectedBadge.unitEn}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                {TIER_ORDER.map((tKey, idx) => {
+                  const meta = TIER_META[tKey];
+                  const threshold = selectedBadge.tiers[tKey];
+                  const reached = selectedBadge.currentValue >= threshold;
+                  return (
+                    <div
+                      key={tKey}
+                      className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold ${
+                        reached ? meta.cardCls : 'bg-slate-50 border-slate-200 text-slate-400 opacity-65'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>{meta.emoji}</span>
+                        <span>{language === 'zh' ? meta.zh : meta.en}</span>
+                        <span className="text-[10px] text-amber-500">{'★'.repeat(idx + 1)}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span>
+                          {threshold} {language === 'zh' ? selectedBadge.unitZh : selectedBadge.unitEn}
+                        </span>
+                        {reached ? (
+                          <span className="w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] flex items-center justify-center">
+                            ✓
+                          </span>
+                        ) : (
+                          <i className="fas fa-lock text-[10px] text-slate-300" />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
