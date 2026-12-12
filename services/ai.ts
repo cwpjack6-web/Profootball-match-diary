@@ -86,10 +86,14 @@ export const generateCoachReport = async (
       m.isMotm         ? `MOTM: Yes` : '',
     ].filter(Boolean).join(', ');
 
+    const proLine = m.proAnalysis
+      ? `\n  Pro Video Telemetry (${m.proAnalysis.qCount}Q): ${m.proAnalysis.touches} touches (${m.proAnalysis.box} in box), Shots ${m.proAnalysis.sot}/${m.proAnalysis.s} OT, Passes ${m.proAnalysis.pc}/${m.proAnalysis.pa}, 1v1 Take-Ons ${m.proAnalysis.dw}/${m.proAnalysis.da}, Carries ${m.proAnalysis.carry}, High Presses ${m.proAnalysis.press}, Tackles/Int ${m.proAnalysis.tkl}, Recovery Runs ${m.proAnalysis.rec}${m.proAnalysis.noteEn ? `\n  Scout Note: ${m.proAnalysis.noteEn}` : ''}`
+      : '';
+
     return `• ${m.date} vs ${m.opponent} — ${m.scoreMyTeam}–${m.scoreOpponent} (${
       m.scoreMyTeam > m.scoreOpponent ? 'Win' : m.scoreMyTeam < m.scoreOpponent ? 'Loss' : 'Draw'
     })${extras ? ` [${extras}]` : ''}
-  Goals: ${m.arthurGoals}, Assists: ${m.arthurAssists}, Rating: ${m.rating}/10
+  Goals: ${m.arthurGoals}, Assists: ${m.arthurAssists}, Rating: ${m.rating}/10${proLine}
   Comment: "${m.dadComment || '—'}"
   Player said: "${m.kidInterview || '—'}"`;
   }).join('\n\n');

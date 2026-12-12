@@ -38,6 +38,82 @@ export interface VideoLink {
   note: string;
 }
 
+export interface MatchPhoto {
+  id: string;
+  url: string;
+  storagePath?: string;
+  caption?: string;
+  uploadedAt: number;
+}
+
+export interface ProQuarterStats {
+  q: string;
+  seq: number;
+  touches: number;
+  box: number;
+  g: number;
+  s: number;
+  sot: number;
+  a: number;
+  kp: number;
+  pc: number;
+  pa: number;
+  dw: number;
+  da: number;
+  carry: number;
+  press: number;
+  tkl: number;
+  rec: number;
+}
+
+export interface ProGoalAssistEvent {
+  q: string;
+  time: string;
+  type: 'GOAL' | 'ASSIST';
+  en: string;
+  zh: string;
+}
+
+export interface ProDrillItem {
+  id: string;
+  area: string;
+  drill: string;
+  completed?: boolean;
+}
+
+export interface ProMatchAnalysis {
+  source: 'antigravity_html' | 'antigravity_json' | 'antigravity_md';
+  importedAt: number;
+  quartersLabel?: string;
+  qCount: number;
+  kitNoteEn?: string;
+  kitNoteZh?: string;
+  noteEn?: string;
+  noteZh?: string;
+  seq: number;
+  touches: number;
+  box: number;
+  g: number;
+  s: number;
+  sot: number;
+  a: number;
+  preAssists?: number;
+  kp: number;
+  pc: number;
+  pa: number;
+  dw: number;
+  da: number;
+  carry: number;
+  press: number;
+  tkl: number;
+  rec: number;
+  qData: ProQuarterStats[];
+  ga: ProGoalAssistEvent[];
+  strengths?: string[];
+  improvements?: ProDrillItem[];
+  rawReportMd?: string;
+}
+
 // 'cup' renamed to 'tournament'
 export type MatchType = 'league' | 'tournament' | 'friendly';
 export type PitchType = 'turf' | 'artificial' | 'hard' | 'indoor' | 'other';
@@ -86,6 +162,8 @@ export interface MatchData {
   commenterIdentity?: 'Dad' | 'Coach' | 'Mom' | 'Other';
   kidInterview: string;
   videos: VideoLink[];
+  photos?: MatchPhoto[];
+  proAnalysis?: ProMatchAnalysis;
   status?: 'scheduled' | 'completed';
   updatedAt?: number;
   // New: quarter-level breakdown

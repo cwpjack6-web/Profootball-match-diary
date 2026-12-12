@@ -17,6 +17,18 @@ import { getTeamById, getTeamColorStyles } from './utils/colors';
 import { extractYoutubeId } from './utils/youtube';
 import { useLanguage } from './context/LanguageContext';
 import { useToast } from './context/ToastContext';
+import { useAuth } from './context/AuthContext';
+import { sanitizeMatchData } from './utils/sanitize';
+import {
+  pushProfileToCloud,
+  deleteProfileFromCloud,
+  pushMatchToCloud,
+  pushMatchesBatchToCloud,
+  deleteMatchFromCloud,
+  pushJournalsToCloud,
+  deleteJournalFromCloud,
+} from './services/supabase';
+import ProImportModal from './components/ProImportModal';
 import MatchForm from './components/MatchForm';
 import ProfileSetup from './components/ProfileSetup';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
@@ -37,11 +49,12 @@ import JournalSheet from './components/JournalSheet';
 type AppView = 'cover' | 'setup' | 'dashboard';
 type Tab = 'matches' | 'stats' | 'teams' | 'journal' | 'coach';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '2.0.0';
 
 const App: React.FC = () => {
   const { t, language, toggleLanguage } = useLanguage();
   const { showToast } = useToast();
+  const { user, isCloudConfigured, syncing, signIn, signOut, pullFromCloud } = useAuth();
   const [loading, setLoading] = useState(true);
   
   // App State
@@ -84,8 +97,10 @@ const App: React.FC = () => {
   const [selectedOpponent, setSelectedOpponent] = useState<string | null>(null);
   const [viewingVideoId, setViewingVideoId] = useState<string | null>(null);
 
-  // ── 新增：賽季分享 state ──────────────────────────────────────────────────
+  // ── 新增：賽季分享 & Antigravity Pro 匯入 state ──────────────────────────
   const [showSeasonShare, setShowSeasonShare] = useState(false);
+  const [showProImport, setShowProImport] = useState(false);
+  const [proImportTargetMatchId, setProImportTargetMatchId] = useState<string | null>(null);
 
   useEffect(() => {
     const profiles = getAllProfiles();
@@ -103,6 +118,21 @@ const App: React.FC = () => {
     if (!hasSeenOnboarding && profiles.length === 0) {
         setShowOnboarding(true);
     }
+
+    // Refresh UI when cloud pull finishes
+    const handleCloudSynced = () => {
+      const refreshedProfiles = getAllProfiles();
+      setAllProfiles(refreshedProfiles);
+      setActiveProfile(prev => {
+        if (!prev) return prev;
+        const found = refreshedProfiles.find(p => p.id === prev.id) || prev;
+        setMatches(getMatches(found.id));
+        setJournals(getJournals(found.id));
+        return found;
+      });
+    };
+    window.addEventListener('pfmd-cloud-synced', handleCloudSynced);
+    return () => window.removeEventListener('pfmd-cloud-synced', handleCloudSynced);
   }, []);
   
   const handleCloseWhatsNew = () => {
@@ -119,23 +149,12 @@ const App: React.FC = () => {
     if (activeProfile) {
         let userMatches = getMatches(activeProfile.id);
         
-        // One-time sanitization for garbled text
-        let needsSave = false;
+        // Auto-repair any legacy garbled mojibake icons (⚽, 👟, ⚡, 【節X】)
         userMatches = userMatches.map(match => {
-          let str = JSON.stringify(match);
-          if (str.includes('âš¡') || str.includes('Â·') || str.includes('âš½') || str.includes('ðŸ’Ÿ') || str.includes('â€”') || str.includes('â€“') || str.includes('âˆ’') || str.includes('ðŸ†') || str.includes('Ã—')) {
-             str = str.replace(/âš¡/g, '\u26A1')
-                      .replace(/Â·/g, '\xB7')
-                      .replace(/âš½/g, '\u26BD')
-                      .replace(/ðŸ’Ÿ/g, '\uD83D\uDC5F')
-                      .replace(/â€”/g, '\u2014')
-                      .replace(/â€“/g, '\u2013')
-                      .replace(/âˆ’/g, '\u2212')
-                      .replace(/ðŸ†/g, '\uD83C\uDFC6')
-                      .replace(/Ã—/g, '\xD7');
-             const fixedMatch = JSON.parse(str);
-             updateMatchInStorage(activeProfile.id, fixedMatch);
-             needsSave = true;
+          const { match: fixedMatch, changed } = sanitizeMatchData(match);
+          if (changed) {
+             updateMatchInStorage(fixedMatch);
+             if (user) pushMatchToCloud(user.id, fixedMatch).catch(console.error);
              return fixedMatch;
           }
           return match;
@@ -236,6 +255,12 @@ const App: React.FC = () => {
     saveUserProfile(newProfile);
     const updatedProfiles = getAllProfiles();
     setAllProfiles(updatedProfiles);
+    if (user) {
+      pushProfileToCloud(user.id, newProfile).then(cleaned => {
+        saveUserProfile(cleaned);
+        setAllProfiles(getAllProfiles());
+      }).catch(console.error);
+    }
     if (activeProfile && activeProfile.id === newProfile.id) {
          setActiveProfile(newProfile);
          transitionView('dashboard');
@@ -248,6 +273,7 @@ const App: React.FC = () => {
   const handleDeleteProfile = (id: string) => {
       const updatedList = deleteUserProfile(id);
       setAllProfiles(updatedList);
+      if (user) deleteProfileFromCloud(user.id, id).catch(console.error);
       showToast(t.deleteSuccess, 'success');
   };
 
@@ -266,6 +292,7 @@ const App: React.FC = () => {
     }
     setJournals(newJournals);
     saveJournals(activeProfile.id, newJournals);
+    if (user) pushJournalsToCloud(user.id, activeProfile.id, newJournals).catch(console.error);
     showToast(t.save + ' ' + t.done, 'success');
   };
 
@@ -274,6 +301,7 @@ const App: React.FC = () => {
     const newJournals = journals.filter(j => j.id !== id);
     setJournals(newJournals);
     saveJournals(activeProfile.id, newJournals);
+    if (user) deleteJournalFromCloud(user.id, id).catch(console.error);
     showToast(t.delete, 'success');
   };
 
@@ -281,6 +309,7 @@ const App: React.FC = () => {
       saveUserProfile(updated);
       setAllProfiles(getAllProfiles());
       setActiveProfile(updated);
+      if (user) pushProfileToCloud(user.id, updated).catch(console.error);
       showToast(t.save + ' ' + t.done, 'success');
   };
 
@@ -301,12 +330,16 @@ const App: React.FC = () => {
     if (!activeProfile) return;
     
     if (editingMatch && editingMatch.id) {
-      const updatedList = updateMatchInStorage({ ...data, id: editingMatch.id, profileId: activeProfile.id });
+      const updatedMatch: MatchData = { ...data, id: editingMatch.id, profileId: activeProfile.id, updatedAt: Date.now() };
+      const updatedList = updateMatchInStorage(updatedMatch);
       setMatches(updatedList);
+      if (user) pushMatchToCloud(user.id, updatedMatch).catch(console.error);
       showToast(t.save + ' ' + t.done, 'success');
     } else {
-      const updatedList = addMatchToStorage({ ...data, id: Date.now().toString(), profileId: activeProfile.id });
+      const createdMatch: MatchData = { ...data, id: Date.now().toString(), profileId: activeProfile.id, updatedAt: Date.now() };
+      const updatedList = addMatchToStorage(createdMatch);
       setMatches(updatedList);
+      if (user) pushMatchToCloud(user.id, createdMatch).catch(console.error);
       showToast(t.addFirstMatch + ' ' + t.done, 'success');
     }
     setIsFormOpen(false);
@@ -332,7 +365,7 @@ const App: React.FC = () => {
     showToast(t.syncedCount.replace('{n}', tMatches.length.toString()), 'success');
   };
   const handleTrashClick = (e: React.MouseEvent, id: string) => { e.stopPropagation(); setDeleteConfirmId(id); };
-  const handleConfirmDelete = (e: React.MouseEvent, id: string) => { e.stopPropagation(); if(activeProfile) setMatches(deleteMatchFromStorage(id, activeProfile.id)); setDeleteConfirmId(null); showToast(t.deleteSuccess, 'info'); };
+  const handleConfirmDelete = (e: React.MouseEvent, id: string) => { e.stopPropagation(); if(activeProfile) { setMatches(deleteMatchFromStorage(id, activeProfile.id)); if (user) deleteMatchFromCloud(user.id, id).catch(console.error); } setDeleteConfirmId(null); showToast(t.deleteSuccess, 'info'); };
   const handleCancelDelete = (e: React.MouseEvent) => { e.stopPropagation(); setDeleteConfirmId(null); };
   const toggleMatchExpansion = (e: React.MouseEvent, id: string) => { e.stopPropagation(); setExpandedMatchIds(prev => { const n = new Set(prev); if(n.has(id)) n.delete(id); else n.add(id); return n; }); };
   const handleOpenVideo = (e: React.MouseEvent, url: string) => { e.stopPropagation(); const vid = extractYoutubeId(url); if(vid) setViewingVideoId(vid); else window.open(url, '_blank'); };
@@ -431,9 +464,57 @@ const App: React.FC = () => {
     if (!activeProfile) return;
     const existing = matches.find(m => m.id === matchId);
     if (!existing) return;
-    const updated = updateMatchInStorage({ ...existing, ...update, id: matchId, profileId: activeProfile.id });
+    const updatedMatch: MatchData = { ...existing, ...update, id: matchId, profileId: activeProfile.id, updatedAt: Date.now() };
+    const updated = updateMatchInStorage(updatedMatch);
     setMatches(updated);
+    if (user) pushMatchToCloud(user.id, updatedMatch).catch(console.error);
     showToast(t.savedTick, 'success');
+  };
+
+  // Apply Antigravity Pro Telemetry assignments (single or batch)
+  const handleApplyProTelemetry = (assignments: { matchId: string; analysis: NonNullable<MatchData['proAnalysis']> }[]) => {
+    if (!activeProfile || assignments.length === 0) return;
+    const updatedMatchesToPush: MatchData[] = [];
+    let latestList = matches;
+    assignments.forEach(({ matchId, analysis }) => {
+      const existing = matches.find(m => m.id === matchId);
+      if (!existing) return;
+      const updatedMatch: MatchData = {
+        ...existing,
+        proAnalysis: analysis,
+        updatedAt: Date.now(),
+      };
+      latestList = updateMatchInStorage(updatedMatch);
+      updatedMatchesToPush.push(updatedMatch);
+    });
+    setMatches(latestList);
+    if (user && updatedMatchesToPush.length > 0) {
+      pushMatchesBatchToCloud(user.id, updatedMatchesToPush).catch(console.error);
+    }
+    showToast(
+      language === 'zh'
+        ? `已套用 Pro 數據至 ${updatedMatchesToPush.length} 場比賽！`
+        : `Applied Pro Telemetry to ${updatedMatchesToPush.length} match(es)!`,
+      'success'
+    );
+  };
+
+  const handleToggleProDrill = (matchId: string, drillId: string) => {
+    if (!activeProfile) return;
+    const existing = matches.find(m => m.id === matchId);
+    if (!existing?.proAnalysis?.improvements) return;
+    const updatedMatch: MatchData = {
+      ...existing,
+      proAnalysis: {
+        ...existing.proAnalysis,
+        improvements: existing.proAnalysis.improvements.map(d =>
+          d.id === drillId ? { ...d, completed: !d.completed } : d
+        ),
+      },
+      updatedAt: Date.now(),
+    };
+    setMatches(updateMatchInStorage(updatedMatch));
+    if (user) pushMatchToCloud(user.id, updatedMatch).catch(console.error);
   };
 
   // Quick Log create new match handler — returns new match id
@@ -603,7 +684,7 @@ const App: React.FC = () => {
                       )}
                   </div>
                 )}
-                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={openEditForm} onTrashClick={handleTrashClick} onConfirmDelete={handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || quickTeamFilter !== "all")} />
+                <MatchTimeline matches={filteredMatches} profile={activeProfile} isSelectionMode={isSelectionMode} selectedMatchIds={selectedMatchIds} deleteConfirmId={deleteConfirmId} expandedMatchIds={expandedMatchIds} onSelectMatch={handleSelectMatch} onShare={handleShare} onShareTournament={(name, tMatches) => setShareTournament({ name, matches: tMatches })} onEditTournament={(name, tMatches) => setEditingTournament({ name, matches: tMatches })} onEdit={openEditForm} onTrashClick={handleTrashClick} onConfirmDelete={handleConfirmDelete} onCancelDelete={handleCancelDelete} onToggleExpansion={toggleMatchExpansion} onOpenVideo={handleOpenVideo} onOpponentClick={handleOpponentClick} onSaveMatchLabel={handleSaveMatchLabel} scrollToMatchId={scrollToMatchId} onScrollToMatchDone={() => setScrollToMatchId(null)} isFiltered={!!(searchQuery.trim() || quickTeamFilter !== "all")} journals={journals} onImportProForMatch={(matchId) => { setProImportTargetMatchId(matchId); setShowProImport(true); }} onToggleProDrill={handleToggleProDrill} />
             </div>
             )}
             
@@ -690,12 +771,56 @@ const App: React.FC = () => {
                           </div>
                           <h2 className="text-xl font-bold text-slate-800 mb-6">{activeProfile?.name}</h2>
                           
+                          <button onClick={() => { setIsSettingsOpen(false); setProImportTargetMatchId(null); setShowProImport(true); }} className="w-full py-3 bg-slate-900 text-amber-300 font-bold mb-3 hover:bg-slate-800 transition-colors rounded-xl flex items-center justify-center gap-2 shadow-sm">
+                              <i className="fas fa-bolt text-xs" />
+                              {language === 'zh' ? '匯入 Antigravity Pro 數據' : 'Import Antigravity Pro Data'}
+                          </button>
                           <button onClick={() => { setIsSettingsOpen(false); handleEditProfile(); }} className="w-full py-3 text-blue-600 font-bold mb-3 hover:bg-blue-50 transition-colors rounded-xl">{t.editProfile || 'Edit Profile'}</button>
                           <button onClick={() => { setIsSettingsOpen(false); handleSwitchUser(); }} className="w-full py-3 text-slate-600 font-bold mb-3 hover:bg-slate-50 transition-colors rounded-xl">{t.switchUser}</button>
                           <button onClick={() => { setIsSettingsOpen(false); setSyncSubset(null); setIsSyncOpen(true); }} className="w-full py-3 text-slate-600 font-bold hover:bg-slate-50 transition-colors rounded-xl relative">
                               {t.importExport || 'Import/Export'}
                               {showBackupAlert && <span className="absolute top-1/2 -translate-y-1/2 right-4 w-3 h-3 bg-red-500 rounded-full border-2 border-white"></span>}
                           </button>
+                      </div>
+
+                      {/* Cloud Account Card */}
+                      <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 pointer-events-auto">
+                          <div className="flex items-center justify-between mb-2">
+                              <span className="text-xs font-black text-slate-500 uppercase flex items-center gap-1.5">
+                                  <i className="fas fa-cloud text-blue-500" />
+                                  {language === 'zh' ? 'Google 雲端帳戶' : 'Google Cloud Account'}
+                              </span>
+                              {user && (
+                                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                                      {language === 'zh' ? '已連線' : 'Connected'}
+                                  </span>
+                              )}
+                          </div>
+                          {user ? (
+                              <div className="space-y-2">
+                                  <p className="text-xs text-slate-600 truncate font-semibold">{user.email}</p>
+                                  <div className="grid grid-cols-2 gap-2">
+                                      <button onClick={() => pullFromCloud()} disabled={syncing} className="py-2 bg-blue-50 text-blue-600 rounded-xl text-xs font-bold hover:bg-blue-100">
+                                          <i className={`fas fa-sync-alt mr-1 ${syncing ? 'fa-spin' : ''}`} />
+                                          {language === 'zh' ? '同步雲端' : 'Sync Now'}
+                                      </button>
+                                      <button onClick={() => signOut()} className="py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-600">
+                                          {language === 'zh' ? '登出' : 'Sign Out'}
+                                      </button>
+                                  </div>
+                              </div>
+                          ) : isCloudConfigured ? (
+                              <button onClick={() => signIn()} className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm">
+                                  <i className="fab fa-google" />
+                                  {language === 'zh' ? '使用 Google 帳戶登入同步' : 'Sign in with Google'}
+                              </button>
+                          ) : (
+                              <p className="text-[11px] text-slate-400">
+                                  {language === 'zh'
+                                    ? '尚未設定 Supabase 環境變數（目前為本地儲存模式）'
+                                    : 'Supabase env vars not set (Local mode active)'}
+                              </p>
+                          )}
                       </div>
 
                       {/* Support Card */}
@@ -719,6 +844,7 @@ const App: React.FC = () => {
       {/* ── Modals ── */}
       <MatchForm isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} onSubmit={handleFormSubmit} profile={activeProfile} initialData={editingMatch} previousMatches={matches} onAddTeammate={handleAddTeammate} />
       <SyncModal isOpen={isSyncOpen} onClose={() => setIsSyncOpen(false)} matches={matches} profile={activeProfile} onSyncComplete={handleSyncComplete} syncOnlyMatches={syncSubset} />
+      <ProImportModal isOpen={showProImport} onClose={() => { setShowProImport(false); setProImportTargetMatchId(null); }} matches={matches} defaultMatchId={proImportTargetMatchId} onApply={handleApplyProTelemetry} />
       <VideoModal isOpen={!!viewingVideoId} videoId={viewingVideoId} onClose={() => setViewingVideoId(null)} />
       
       {/* 單場分享 — mode="match" */}

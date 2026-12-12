@@ -3,6 +3,7 @@ import { MatchData, UserProfile } from '../types';
 import { JournalEntry } from './JournalSheet';
 import { getTeamById, getTeamColorStyles } from '../utils/colors';
 import { useLanguage } from '../context/LanguageContext';
+import { ProTelemetryPanel } from './ProTelemetryPanel';
 
 interface MatchTimelineProps {
   matches: MatchData[]; 
@@ -28,6 +29,8 @@ interface MatchTimelineProps {
   isFiltered?: boolean;
   journals?: JournalEntry[];
   onAddJournal?: (linkedMatchId: string, linkedMatchName: string) => void;
+  onImportProForMatch?: (matchId: string) => void;
+  onToggleProDrill?: (matchId: string, drillId: string) => void;
 }
 
 // ── Format Quick Log dadComment into period sections ──────────────────────────
@@ -119,13 +122,14 @@ function formatDadComment(comment: string, language: string): React.ReactNode {
 const MatchTimeline: React.FC<MatchTimelineProps> = ({
   matches, profile, isSelectionMode, selectedMatchIds, deleteConfirmId, expandedMatchIds,
   onSelectMatch, onShare, onShareTournament, onEditTournament, onEdit, onTrashClick, onConfirmDelete, onCancelDelete, onToggleExpansion, onOpenVideo, onOpponentClick, onSaveMatchLabel,
-  scrollToMatchId, onScrollToMatchDone, isFiltered, journals = [], onAddJournal
+  scrollToMatchId, onScrollToMatchDone, isFiltered, journals = [], onAddJournal, onImportProForMatch, onToggleProDrill
 }) => {
   const { t, language } = useLanguage();
   
   const [expandedMonthGroups, setExpandedMonthGroups] = useState<Set<string>>(new Set());
   const [swipedMatchId, setSwipedMatchId] = useState<string | null>(null);
   const [expandedTournamentIds, setExpandedTournamentIds] = useState<Set<string>>(new Set());
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const touchStartX = useRef<number | null>(null);
 
@@ -1144,11 +1148,52 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
                                   {match.videos.map(v => (
                                     <button key={v.id} onClick={e => onOpenVideo(e, v.url)}
                                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border bg-red-100 text-red-700 border-red-200">
-                                      <i className="fab fa-youtube"></i>{t.tagHighlight}
+                                      <i className="fab fa-youtube"></i>{v.note || t.tagHighlight}
                                     </button>
                                   ))}
                                 </div>
                               )}
+
+                              {/* ── Match Photo Gallery ── */}
+                              {match.photos && match.photos.length > 0 && (
+                                <div className="pt-2 border-t border-dashed border-slate-100">
+                                  <p className="text-[10px] font-black text-slate-400 uppercase flex items-center gap-1 mb-2">
+                                    <i className="fas fa-camera text-blue-400" /> {language === 'zh' ? `比賽相簿 (${match.photos.length})` : `Match Photos (${match.photos.length})`}
+                                  </p>
+                                  <div className="grid grid-cols-3 gap-2">
+                                    {match.photos.map(photo => (
+                                      <button
+                                        key={photo.id}
+                                        type="button"
+                                        onClick={e => { e.stopPropagation(); setLightboxUrl(photo.url); }}
+                                        className="aspect-square rounded-lg overflow-hidden bg-slate-200 border border-slate-200 hover:opacity-90 transition-opacity"
+                                      >
+                                        <img src={photo.url} alt={photo.caption || 'Match photo'} className="w-full h-full object-cover" loading="lazy" />
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* ── Antigravity Pro Telemetry Panel ── */}
+                              {match.proAnalysis ? (
+                                <ProTelemetryPanel
+                                  analysis={match.proAnalysis}
+                                  onToggleDrill={onToggleProDrill ? (drillId) => onToggleProDrill(match.id, drillId) : undefined}
+                                />
+                              ) : onImportProForMatch ? (
+                                <div className="pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={e => { e.stopPropagation(); onImportProForMatch(match.id); }}
+                                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-amber-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                                  >
+                                    <i className="fas fa-bolt text-[10px]" />
+                                    {language === 'zh' ? '套用 Antigravity Pro 影片數據' : 'Attach Antigravity Pro Telemetry'}
+                                  </button>
+                                </div>
+                              ) : null}
+
                               {/* ── Bottom collapse button ── */}
                               <div className="pt-2 flex justify-center">
                                 <button
@@ -1172,6 +1217,28 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
           </div>
         );
       })}
+
+      {/* Fullscreen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25"
+          >
+            <i className="fas fa-times text-lg" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Match photo"
+            className="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };

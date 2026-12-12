@@ -1,10 +1,19 @@
 import React, { useState } from 'react';
 import { CoverPageProps } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 const CoverPage: React.FC<CoverPageProps> = ({ profiles, onSelectProfile, onAddProfile, onImportData, onDeleteProfile }) => {
   const { t, toggleLanguage, language } = useLanguage();
+  const { user, isCloudConfigured, syncing, signIn, signOut, pullFromCloud } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  const handleGoogleLogin = async () => {
+      setAuthError('');
+      const res = await signIn();
+      if (res.error) setAuthError(res.error);
+  };
 
   const handleDeleteClick = (e: React.MouseEvent, id: string) => {
       e.stopPropagation();
@@ -19,6 +28,52 @@ const CoverPage: React.FC<CoverPageProps> = ({ profiles, onSelectProfile, onAddP
       <div className="absolute inset-0 opacity-10 pointer-events-none overflow-hidden">
         <div className="absolute top-[-20%] left-[-20%] w-[140%] h-[140%] bg-[radial-gradient(circle,rgba(59,130,246,0.5)_0%,transparent_70%)]"></div>
       </div>
+
+      {/* Cloud Account Pill (Top Left) */}
+      <div className="absolute top-4 left-4 z-50 flex items-center gap-2">
+        {user ? (
+          <div className="flex items-center gap-2 bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm">
+            {user.user_metadata?.avatar_url ? (
+              <img src={user.user_metadata.avatar_url} alt="" className="w-4 h-4 rounded-full" />
+            ) : (
+              <i className="fas fa-cloud text-emerald-400" />
+            )}
+            <span className="max-w-[120px] truncate">{user.user_metadata?.full_name || user.email}</span>
+            <button
+              onClick={() => pullFromCloud()}
+              title={language === 'zh' ? '立即同步雲端' : 'Sync Cloud Now'}
+              className="text-emerald-300 hover:text-white ml-1"
+            >
+              <i className={`fas fa-sync-alt text-[10px] ${syncing ? 'fa-spin' : ''}`} />
+            </button>
+            <button
+              onClick={() => signOut()}
+              title={language === 'zh' ? '登出' : 'Sign Out'}
+              className="text-slate-400 hover:text-rose-300 ml-1"
+            >
+              <i className="fas fa-sign-out-alt text-[10px]" />
+            </button>
+          </div>
+        ) : isCloudConfigured ? (
+          <button
+            onClick={handleGoogleLogin}
+            className="flex items-center gap-2 bg-white text-slate-800 hover:bg-slate-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-md transition-all active:scale-95"
+          >
+            <i className="fab fa-google text-blue-600" />
+            <span>{language === 'zh' ? 'Google 登入同步' : 'Sign in with Google'}</span>
+          </button>
+        ) : (
+          <span className="text-[10px] font-bold text-slate-500 bg-white/5 border border-white/10 px-2.5 py-1 rounded-full">
+            <i className="fas fa-database mr-1" />
+            {language === 'zh' ? '本地模式' : 'Local Mode'}
+          </span>
+        )}
+      </div>
+      {authError && (
+        <div className="absolute top-14 left-4 z-50 bg-rose-500/90 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-lg">
+          {authError}
+        </div>
+      )}
 
       {/* Language Toggle */}
       <div className="absolute top-4 right-4 z-50">

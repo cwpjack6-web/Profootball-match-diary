@@ -1,8 +1,17 @@
 
 import React, { useState, useRef } from 'react';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { MatchData, UserProfile } from '../types';
-import { importMatches, importProfile, getFullBackupData, updateLastBackupDate } from '../services/storage';
+import {
+  importMatches,
+  importProfile,
+  getFullBackupData,
+  updateLastBackupDate,
+  saveJournals,
+  saveAllCoachReports,
+  saveAllCoachAvatars,
+} from '../services/storage';
 
 interface SyncModalProps {
   isOpen: boolean;
@@ -14,7 +23,8 @@ interface SyncModalProps {
 }
 
 const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose, matches, profile, onSyncComplete, syncOnlyMatches }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const { user, syncing, pushLocalToCloud, pullFromCloud } = useAuth();
   const [error, setError] = useState<string>('');
   const [conflictMode, setConflictMode] = useState(false);
   const [pendingImportData, setPendingImportData] = useState<any>(null);
@@ -78,7 +88,25 @@ const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose, matches, profile
           }
       }
 
+      // Handle Journals (V2 backup)
+      if (data.journalsByProfile && typeof data.journalsByProfile === 'object') {
+          Object.entries(data.journalsByProfile).forEach(([pid, list]: [string, any]) => {
+              if (Array.isArray(list) && list.length > 0) saveJournals(pid, list);
+          });
+      }
+
+      // Handle Coach Reports & Avatars
+      if (data.coachReports && Array.isArray(data.coachReports) && data.coachReports.length > 0) {
+          saveAllCoachReports(data.coachReports);
+      }
+      if (data.coachAvatars && typeof data.coachAvatars === 'object') {
+          saveAllCoachAvatars(data.coachAvatars);
+      }
+
       if (importedCount > 0) {
+          if (user) {
+              pushLocalToCloud().catch(console.error);
+          }
           alert(t.syncSuccess);
           onSyncComplete();
           onClose();
@@ -206,6 +234,39 @@ const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose, matches, profile
                                 <span className="text-[10px] opacity-70 font-normal">Restore from .json</span>
                             </button>
                             <input ref={backupInputRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImportBackup} />
+                        </div>
+                    )}
+
+                    {!syncOnlyMatches && user && (
+                        <div className="border-t border-slate-100 pt-4 space-y-2">
+                            <p className="text-[11px] font-bold text-emerald-600 text-center">
+                                <i className="fas fa-cloud mr-1" />
+                                {language === 'zh' ? '已連接 Google 雲端同步' : 'Connected to Google Cloud Sync'}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    disabled={syncing}
+                                    onClick={async () => {
+                                        await pushLocalToCloud();
+                                        onSyncComplete();
+                                    }}
+                                    className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                                >
+                                    <i className={`fas ${syncing ? 'fa-spinner fa-spin' : 'fa-cloud-upload-alt'}`} />
+                                    {language === 'zh' ? '上傳至雲端' : 'Push to Cloud'}
+                                </button>
+                                <button
+                                    disabled={syncing}
+                                    onClick={async () => {
+                                        await pullFromCloud();
+                                        onSyncComplete();
+                                    }}
+                                    className="py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                                >
+                                    <i className={`fas ${syncing ? 'fa-spinner fa-spin' : 'fa-cloud-download-alt'}`} />
+                                    {language === 'zh' ? '由雲端更新' : 'Pull from Cloud'}
+                                </button>
+                            </div>
                         </div>
                     )}
 

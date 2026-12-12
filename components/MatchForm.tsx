@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { MatchFormProps, MatchData, MatchType, PitchType, WeatherType, MatchFormat, MatchStructure, VideoLink } from '../types';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { MatchFormProps, MatchData, MatchType, PitchType, WeatherType, MatchFormat, MatchStructure, VideoLink, MatchPhoto } from '../types';
 import { getTeamColorStyles, getTeamById } from '../utils/colors';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { uploadMatchPhoto, deleteMatchPhotoFromStorage } from '../services/supabase';
 
 interface ExtendedMatchFormProps extends MatchFormProps {
   previousMatches: MatchData[];
@@ -32,6 +34,9 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const { showToast } = useToast();
+  const { user, isCloudConfigured } = useAuth();
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [isAddingTeammate, setIsAddingTeammate] = useState(false);
@@ -62,7 +67,7 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
       scorers: [], arthurGoals: 0, arthurAssists: 0,
       rating: 8, isMotm: false,
       dadComment: '', commenterIdentity: 'Dad', kidInterview: '',
-      videos: [], status: 'completed',
+      videos: [], photos: [], status: 'completed',
     };
 
     if (initialData) {
@@ -78,7 +83,7 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
         periodsPlayed: initialData.periodsPlayed !== undefined ? initialData.periodsPlayed : 0,
         pitchType: initialData.pitchType || '', weather: initialData.weather || '',
         positionPlayed: loadedPositions, scorers: initialData.scorers || [],
-        videos: initialData.videos || [], commenterIdentity: initialData.commenterIdentity || 'Dad',
+        videos: initialData.videos || [], photos: initialData.photos || [], commenterIdentity: initialData.commenterIdentity || 'Dad',
         isMotm: !!initialData.isMotm, status: initialData.status || 'completed',
       };
     }
@@ -839,6 +844,98 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
                       <a href={v.url} target="_blank" rel="noreferrer" className="text-xs text-blue-500 truncate">{v.url}</a>
                     </div>
                     <button type="button" onClick={() => handleRemoveVideo(v.id)} className="text-slate-300 hover:text-red-500 px-2">
+                      <i className="fas fa-times" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Match Photo Gallery (Cloud Storage) */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-bold text-slate-400 uppercase flex items-center gap-1.5">
+                <i className="fas fa-camera text-blue-500" />
+                {language === 'zh' ? '比賽相簿 (雲端儲存)' : 'Match Photos (Cloud)'}
+              </label>
+              <span className="text-[10px] text-slate-400 font-bold">
+                {(formData.photos || []).length} {language === 'zh' ? '張' : 'photos'}
+              </span>
+            </div>
+
+            {user && isCloudConfigured ? (
+              <>
+                <button
+                  type="button"
+                  disabled={uploadingPhotos}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 mb-3"
+                >
+                  <i className={`fas ${uploadingPhotos ? 'fa-spinner fa-spin' : 'fa-cloud-upload-alt'}`} />
+                  {uploadingPhotos
+                    ? (language === 'zh' ? '壓縮及上傳中…' : 'Compressing & Uploading...')
+                    : (language === 'zh' ? '選擇相片上傳（自動壓縮 WebP）' : 'Upload Photos (Auto WebP)')}
+                </button>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length === 0 || !user) return;
+                    setUploadingPhotos(true);
+                    try {
+                      const matchKey = formData.id || `temp_${Date.now()}`;
+                      const uploaded: MatchPhoto[] = [];
+                      for (const file of files) {
+                        const photo = await uploadMatchPhoto(user.id, matchKey, file);
+                        uploaded.push(photo);
+                      }
+                      setFormData(prev => ({
+                        ...prev,
+                        photos: [...(prev.photos || []), ...uploaded],
+                      }));
+                      showToast(
+                        language === 'zh' ? `已上傳 ${uploaded.length} 張相片` : `Uploaded ${uploaded.length} photo(s)`,
+                        'success'
+                      );
+                    } catch (err: any) {
+                      showToast(err?.message || 'Photo upload failed', 'error');
+                    } finally {
+                      setUploadingPhotos(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </>
+            ) : (
+              <p className="text-[11px] text-slate-500 bg-white border border-dashed border-slate-300 rounded-xl p-2.5 text-center mb-2">
+                <i className="fab fa-google text-blue-500 mr-1.5" />
+                {language === 'zh'
+                  ? '登入 Google 帳戶後即可上傳無限張比賽相片至雲端相簿'
+                  : 'Sign in with Google to upload match photos to cloud storage'}
+              </p>
+            )}
+
+            {(formData.photos || []).length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {(formData.photos || []).map((photo: MatchPhoto) => (
+                  <div key={photo.id} className="relative aspect-square rounded-lg overflow-hidden bg-slate-200 border border-slate-200 group">
+                    <img src={photo.url} alt={photo.caption || 'Match'} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setFormData(prev => ({
+                          ...prev,
+                          photos: (prev.photos || []).filter(p => p.id !== photo.id),
+                        }));
+                        await deleteMatchPhotoFromStorage(photo.storagePath);
+                      }}
+                      className="absolute top-1 right-1 w-6 h-6 bg-black/60 hover:bg-rose-600 text-white rounded-full flex items-center justify-center text-[10px]"
+                    >
                       <i className="fas fa-times" />
                     </button>
                   </div>

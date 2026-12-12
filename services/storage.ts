@@ -1,5 +1,6 @@
 
 import { MatchData, UserProfile, CoachReport, JournalEntry } from '../types';
+import { sanitizeMatchData } from '../utils/sanitize';
 
 const MATCH_STORAGE_KEY = 'arthur_match_diary_v1';
 const PROFILES_STORAGE_KEY = 'arthur_match_profiles_list_v1';
@@ -200,7 +201,8 @@ export const importMatches = (incomingMatches: MatchData[]): void => {
         currentMatches.forEach(m => matchMap.set(m.id, m));
         
         incomingMatches.forEach(incoming => {
-            matchMap.set(incoming.id, incoming);
+            const { match: cleaned } = sanitizeMatchData(incoming);
+            matchMap.set(cleaned.id, cleaned);
         });
         
         const mergedList = Array.from(matchMap.values());
@@ -294,16 +296,45 @@ export const saveCoachAvatar = (persona: string, base64: string) => {
     } catch { return {}; }
 };
 
-// --- Full Backup Helper ---
+// --- Full Backup Helper (now includes journals!) ---
+export const getAllJournalsByProfile = (): Record<string, JournalEntry[]> => {
+    const map: Record<string, JournalEntry[]> = {};
+    const profiles = getAllProfiles();
+    profiles.forEach(p => {
+        const list = getJournals(p.id);
+        if (list.length > 0) map[p.id] = list;
+    });
+    return map;
+};
+
+export const saveAllProfiles = (profiles: UserProfile[]): void => {
+    try {
+        localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(profiles));
+    } catch (e) { console.error('Error saving all profiles', e); }
+};
+
+export const saveAllCoachReports = (reports: CoachReport[]): void => {
+    try {
+        localStorage.setItem(COACH_REPORTS_KEY, JSON.stringify(reports));
+    } catch (e) { console.error('Error saving coach reports', e); }
+};
+
+export const saveAllCoachAvatars = (avatars: Record<string, string>): void => {
+    try {
+        localStorage.setItem(COACH_AVATARS_KEY, JSON.stringify(avatars));
+    } catch (e) { console.error('Error saving coach avatars', e); }
+};
+
 export const getFullBackupData = () => {
     return {
         type: 'arthur_full_backup_v1',
-        version: '1.0', 
+        version: '2.0',
         timestamp: Date.now(),
         profiles: getAllProfiles(),
         matches: getMatches(),
+        journalsByProfile: getAllJournalsByProfile(),
         coachReports: localStorage.getItem(COACH_REPORTS_KEY) ? JSON.parse(localStorage.getItem(COACH_REPORTS_KEY)!) : [],
-        coachAvatars: getCoachAvatars() // Include custom avatars in backup
+        coachAvatars: getCoachAvatars()
     };
 };
 

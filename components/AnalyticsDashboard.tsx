@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { AnalyticsProps } from '../types';
 import { getTeamColorStyles, getTeamById } from '../utils/colors';
 import { useLanguage } from '../context/LanguageContext';
+import { ProSeasonOverview } from './ProTelemetryPanel';
 import ShareCard from './ShareCard';
 import { calculateBadges, BadgeState, getTierLabelKey } from '../utils/badges';
 
@@ -992,6 +993,9 @@ const AnalyticsDashboard: React.FC<AnalyticsProps & { onNavigateToMatch?: (match
 
         {/* ══ OVERVIEW TAB ══════════════════════════════════════════════════ */}
         {activeTab === 'overview' && filteredMatches.length > 0 && <>
+
+          {/* Antigravity Pro Analytics Hub (auto-appears when Pro telemetry is attached) */}
+          <ProSeasonOverview matches={filteredMatches} onNavigateToMatch={onNavigateToMatch} />
 
           {/* Stat cards — 3 col: matches / goals / assists */}
           <div className="grid grid-cols-3 gap-2">
