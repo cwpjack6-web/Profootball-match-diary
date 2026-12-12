@@ -5,6 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { uploadMatchPhoto, deleteMatchPhotoFromStorage } from '../services/supabase';
+import { PhotoLightbox } from './PhotoLightbox';
 
 interface ExtendedMatchFormProps extends MatchFormProps {
   previousMatches: MatchData[];
@@ -37,6 +38,7 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
   const { user, isCloudConfigured } = useAuth();
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [isAddingTeammate, setIsAddingTeammate] = useState(false);
@@ -922,12 +924,18 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
 
             {(formData.photos || []).length > 0 && (
               <div className="grid grid-cols-3 gap-2">
-                {(formData.photos || []).map((photo: MatchPhoto) => (
+                {(formData.photos || []).map((photo: MatchPhoto, photoIdx: number) => (
                   <div key={photo.id} className="relative aspect-square rounded-lg overflow-hidden bg-slate-200 border border-slate-200 group">
-                    <img src={photo.url} alt={photo.caption || 'Match'} className="w-full h-full object-cover" />
+                    <img
+                      src={photo.url}
+                      alt={photo.caption || 'Match'}
+                      onClick={() => setPreviewPhotoIndex(photoIdx)}
+                      className="w-full h-full object-cover cursor-zoom-in hover:opacity-90 transition-opacity"
+                    />
                     <button
                       type="button"
-                      onClick={async () => {
+                      onClick={async (e) => {
+                        e.stopPropagation();
                         setFormData(prev => ({
                           ...prev,
                           photos: (prev.photos || []).filter(p => p.id !== photo.id),
@@ -1062,6 +1070,15 @@ const MatchForm: React.FC<ExtendedMatchFormProps> = ({
           </div>
         </div>
       </div>
+
+      {previewPhotoIndex !== null && (formData.photos || []).length > 0 && (
+        <PhotoLightbox
+          photos={formData.photos || []}
+          initialIndex={previewPhotoIndex}
+          onClose={() => setPreviewPhotoIndex(null)}
+          language={language}
+        />
+      )}
     </div>
   );
 };

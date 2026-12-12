@@ -1,9 +1,10 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { MatchData, UserProfile } from '../types';
+import { MatchData, UserProfile, MatchPhoto } from '../types';
 import { JournalEntry } from './JournalSheet';
 import { getTeamById, getTeamColorStyles } from '../utils/colors';
 import { useLanguage } from '../context/LanguageContext';
 import { ProTelemetryPanel } from './ProTelemetryPanel';
+import { PhotoLightbox } from './PhotoLightbox';
 
 interface MatchTimelineProps {
   matches: MatchData[]; 
@@ -130,7 +131,7 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
   const [expandedMonthGroups, setExpandedMonthGroups] = useState<Set<string>>(new Set());
   const [swipedMatchId, setSwipedMatchId] = useState<string | null>(null);
   const [expandedTournamentIds, setExpandedTournamentIds] = useState<Set<string>>(new Set());
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxState, setLightboxState] = useState<{ photos: MatchPhoto[]; index: number } | null>(null);
 
   const touchStartX = useRef<number | null>(null);
 
@@ -1162,11 +1163,11 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
                                     <i className="fas fa-camera text-blue-400" /> {language === 'zh' ? `比賽相簿 (${match.photos.length})` : `Match Photos (${match.photos.length})`}
                                   </p>
                                   <div className="grid grid-cols-3 gap-2">
-                                    {match.photos.map(photo => (
+                                    {match.photos.map((photo, photoIdx) => (
                                       <button
                                         key={photo.id}
                                         type="button"
-                                        onClick={e => { e.stopPropagation(); setLightboxUrl(photo.url); }}
+                                        onClick={e => { e.stopPropagation(); setLightboxState({ photos: match.photos!, index: photoIdx }); }}
                                         className="aspect-square rounded-lg overflow-hidden bg-slate-200 border border-slate-200 hover:opacity-90 transition-opacity"
                                       >
                                         <img src={photo.url} alt={photo.caption || 'Match photo'} className="w-full h-full object-cover" loading="lazy" />
@@ -1219,26 +1220,14 @@ const MatchTimeline: React.FC<MatchTimelineProps> = ({
         );
       })}
 
-      {/* Fullscreen Photo Lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25"
-          >
-            <i className="fas fa-times text-lg" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Match photo"
-            className="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {/* Fullscreen Photo Lightbox with Zoom & Rotate */}
+      {lightboxState && (
+        <PhotoLightbox
+          photos={lightboxState.photos}
+          initialIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+          language={language}
+        />
       )}
     </div>
   );
