@@ -24,6 +24,40 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
   const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [lastInvited, setLastInvited] = useState<{ email: string; role: 'viewer' | 'editor' } | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+
+  const buildInviteMessage = (targetEmail: string, targetRole: 'viewer' | 'editor') => {
+    const appUrl = window.location.origin;
+    if (language === 'zh') {
+      const roleText = targetRole === 'editor' ? '共同編輯（可幫手記錄戰報及上載比賽相）' : '唯讀瀏覽（可隨時睇戰報、比賽相簿及數據成長）';
+      return `⚽ 邀請你加入 ProFootball Match Diary 家庭共享！\n\n我已經為你嘅帳戶（${targetEmail}）開通咗「${roleText}」權限。\n\n點按下面連結打開 App，再用你嘅 Google 帳戶（${targetEmail}）登入，就可以即時同步睇到最新比賽紀錄同相簿：\n${appUrl}`;
+    }
+    const roleText = targetRole === 'editor' ? 'Editor (can add matches & photos)' : 'Viewer (read-only access to matches, photos & stats)';
+    return `⚽ You're invited to ProFootball Match Diary Family Sharing!\n\nI've granted ${roleText} access to ${targetEmail}.\n\nOpen the link below and sign in with your Google account (${targetEmail}) to view our match diary & photo album:\n${appUrl}`;
+  };
+
+  const openWhatsAppInvite = (targetEmail: string, targetRole: 'viewer' | 'editor') => {
+    const text = buildInviteMessage(targetEmail, targetRole);
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const openEmailInvite = (targetEmail: string, targetRole: 'viewer' | 'editor') => {
+    const subject =
+      language === 'zh'
+        ? '⚽ 邀請你加入 ProFootball Match Diary 家庭共享'
+        : '⚽ Invitation to ProFootball Match Diary Family Sharing';
+    const body = buildInviteMessage(targetEmail, targetRole);
+    window.location.href = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
+  const copyInviteLink = async (targetEmail: string, targetRole: 'viewer' | 'editor') => {
+    try {
+      await navigator.clipboard.writeText(buildInviteMessage(targetEmail, targetRole));
+      setCopiedEmail(targetEmail);
+      setTimeout(() => setCopiedEmail(null), 2000);
+    } catch { /* ignore */ }
+  };
 
   const loadShares = async () => {
     if (!user) return;
@@ -53,13 +87,15 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
       setMsg({ type: 'err', text: res.error });
       return;
     }
+    const invitedEmail = email.trim().toLowerCase();
     setEmail('');
+    setLastInvited({ email: invitedEmail, role });
     setMsg({
       type: 'ok',
       text:
         language === 'zh'
-          ? '已新增家庭成員！對方用該 Gmail 登入呢個 App 就會自動睇到你嘅共享紀錄。'
-          : 'Member added! When they sign in with this Gmail, they will automatically see your shared records.',
+          ? '已開通權限！可以揀用 WhatsApp 或電郵直接發送邀請連結俾對方：'
+          : 'Access granted! Send the invite link via WhatsApp or Email below:',
     });
     loadShares();
   };
@@ -175,13 +211,33 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
 
           {msg && (
             <div
-              className={`text-xs font-bold p-3 rounded-xl border ${
+              className={`text-xs font-bold p-3 rounded-xl border space-y-2.5 ${
                 msg.type === 'ok'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                   : 'bg-rose-50 border-rose-200 text-rose-700'
               }`}
             >
-              {msg.text}
+              <div>{msg.text}</div>
+              {msg.type === 'ok' && lastInvited && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openWhatsAppInvite(lastInvited.email, lastInvited.role)}
+                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <i className="fab fa-whatsapp text-sm" />
+                    {language === 'zh' ? 'WhatsApp 邀請' : 'WhatsApp'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEmailInvite(lastInvited.email, lastInvited.role)}
+                    className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <i className="fas fa-envelope text-xs" />
+                    {language === 'zh' ? '電郵發送邀請' : 'Send Email'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -224,10 +280,34 @@ const FamilyShareModal: React.FC<FamilyShareModalProps> = ({ isOpen, onClose }) 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleToggleRole(item)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold"
+                      title="WhatsApp"
+                      onClick={() => openWhatsAppInvite(item.member_email, item.role)}
+                      className="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs"
                     >
-                      {language === 'zh' ? '切換權限' : 'Switch'}
+                      <i className="fab fa-whatsapp" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Email"
+                      onClick={() => openEmailInvite(item.member_email, item.role)}
+                      className="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center text-xs"
+                    >
+                      <i className="fas fa-envelope" />
+                    </button>
+                    <button
+                      type="button"
+                      title={language === 'zh' ? '複製邀請訊息' : 'Copy invite'}
+                      onClick={() => copyInviteLink(item.member_email, item.role)}
+                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs"
+                    >
+                      <i className={`fas ${copiedEmail === item.member_email ? 'fa-check text-emerald-600' : 'fa-copy'}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRole(item)}
+                      className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold"
+                    >
+                      {language === 'zh' ? '切換' : 'Role'}
                     </button>
                     <button
                       type="button"
